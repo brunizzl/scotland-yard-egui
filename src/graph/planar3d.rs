@@ -1048,18 +1048,18 @@ impl Embedding3D {
                 og_bounding_box.extend_with(pos.xy());
             }
             // let the region stretch a bit beyond the extreme vertices
-            let size = f32::max(og_bounding_box.width(), og_bounding_box.height());
+            let size = og_bounding_box.size().max_elem().max(0.5);
             og_bounding_box = og_bounding_box.expand(size / 4.0);
 
             let og_center = Pos3::from_xy_z(og_bounding_box.center(), Z_OFFSET_2D);
             let len = og_bounding_box.size().max_elem();
             let copies_off = Vec3::from_xy(0.0, -len);
-            let zs_pos = og_center + Vec3::from_xy(-1.2 * len, -0.5 * len);
-            let zt_pos = og_center + Vec3::from_xy(1.2 * len, -0.5 * len);
-            let s_pos = og_center + Vec3::from_xy(-0.6 * len, 0.0);
-            let t_pos = og_center + Vec3::from_xy(0.6 * len, 0.0);
-            let fuse_start = og_center + Vec3::from_xy(-len, 1.5 * len);
-            let fuse_step = Vec3::from_xy(len / (fuse_len as f32) * 2.0, 0.0);
+            let zs_pos = og_center + Vec3::from_xy(-len, -0.6 * len);
+            let zt_pos = og_center + Vec3::from_xy(len, -0.6 * len);
+            let s_pos = og_center + Vec3::from_xy(-0.8 * len, 0.25 * len);
+            let t_pos = og_center + Vec3::from_xy(0.8 * len, 0.25 * len);
+            let fuse_start = og_center + Vec3::from_xy(-len, len);
+            let fuse_step = Vec3::from_xy(len / (fuse_len as f32 - 1.0) * 2.0, 0.0);
             (
                 copies_off,
                 (zs_pos, zt_pos),
