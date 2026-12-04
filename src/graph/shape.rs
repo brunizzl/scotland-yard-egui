@@ -2,6 +2,8 @@ use std::io::Read;
 
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
+use strum::IntoEnumIterator;
+use strum_macros::EnumIter;
 
 pub fn float_to_custom([x, y, z]: [f32; 3]) -> [i32; 3] {
     let upscale = |x| (x * 1000.0) as i32;
@@ -13,21 +15,25 @@ pub fn custom_to_float([x, y, z]: [i32; 3]) -> [f32; 3] {
     [downscale(x), downscale(y), downscale(z)]
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Default)]
+#[derive(
+    EnumIter, Default, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize,
+)]
 pub enum HamTestVersion {
     #[default]
     Classic,
     Symmetric,
+    SymSmallFuse,
 }
 impl HamTestVersion {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Classic => "HamTest",
-            Self::Symmetric => "SymHamTest",
+            Self::Symmetric => "SymHamTestOld",
+            Self::SymSmallFuse => "SymHamTest",
         }
     }
     fn remove_name(data: &mut &str) -> Option<Self> {
-        for this in [Self::Classic, Self::Symmetric] {
+        for this in Self::iter() {
             if data.starts_with(this.name()) {
                 *data = &data[(this.name().len())..];
                 return Some(this);

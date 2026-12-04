@@ -1029,6 +1029,7 @@ impl Embedding3D {
         &mut self,
         ends: Option<[usize; 2]>,
         visibility: usize,
+        slim_fuse: bool,
     ) {
         if self.positions().is_empty() {
             return;
@@ -1038,11 +1039,11 @@ impl Embedding3D {
 
         let og_nr_vertices = self.nr_vertices();
 
-        // (assuming visibility == 1), the fuse has twice the length of the original nr of vertices,
+        // the fuse has twice the length of the original nr of vertices,
         // as the expected clearing route alternates between original vertices and edge_vertices.
-        let fuse_len = 2 * og_nr_vertices + 1 + nr_subdivs;
+        let fuse_len = 2 * og_nr_vertices + 1;
 
-        let (copies_off, (zs_pos, zt_pos), (s_pos, t_pos), fuse_start, fuse_step) = {
+        let (copies_off, (zl_pos, zr_pos), (vl_pos, vr_pos), fl_pos, fuse_step) = {
             let mut og_bounding_box = egui::Rect::NOTHING;
             for pos in self.positions() {
                 og_bounding_box.extend_with(pos.xy());
@@ -1054,116 +1055,155 @@ impl Embedding3D {
             let og_center = Pos3::from_xy_z(og_bounding_box.center(), Z_OFFSET_2D);
             let len = og_bounding_box.size().max_elem();
             let copies_off = Vec3::from_xy(0.0, -len);
-            let zs_pos = og_center + Vec3::from_xy(-len, -0.6 * len);
-            let zt_pos = og_center + Vec3::from_xy(len, -0.6 * len);
-            let s_pos = og_center + Vec3::from_xy(-0.8 * len, 0.25 * len);
-            let t_pos = og_center + Vec3::from_xy(0.8 * len, 0.25 * len);
-            let fuse_start = og_center + Vec3::from_xy(-len, len);
-            let fuse_step = Vec3::from_xy(len / (fuse_len as f32 - 1.0) * 2.0, 0.0);
+            let zl_pos = og_center + Vec3::from_xy(-1.1 * len, -0.6 * len);
+            let zr_pos = og_center + Vec3::from_xy(1.1 * len, -0.6 * len);
+            let vl_pos = og_center + Vec3::from_xy(-1.05 * len, 0.25 * len);
+            let vr_pos = og_center + Vec3::from_xy(1.05 * len, 0.25 * len);
+            let fl_pos = og_center + Vec3::from_xy(-1.1 * len, len);
+            let fuse_step = Vec3::from_xy(len / (fuse_len as f32 - 1.0) * 2.2, 0.0);
             (
                 copies_off,
-                (zs_pos, zt_pos),
-                (s_pos, t_pos),
-                fuse_start,
+                (zl_pos, zr_pos),
+                (vl_pos, vr_pos),
+                fl_pos,
                 fuse_step,
             )
         };
 
-        let s = self.add_vertex(s_pos);
-        let t = self.add_vertex(t_pos);
+        let vl = self.add_vertex(vl_pos);
+        let vr = self.add_vertex(vr_pos);
 
         if let Some([u, v]) = ends {
-            self.edges.add_edge(s, u);
-            self.edges.add_edge(t, v);
+            self.edges.add_edge(vl, u);
+            self.edges.add_edge(vr, v);
         } else {
             // s and t are connected to every original vertex
             for v in 0..og_nr_vertices {
-                self.edges.add_edge(v, s);
-                self.edges.add_edge(v, t);
+                self.edges.add_edge(v, vl);
+                self.edges.add_edge(v, vr);
             }
         }
+        let input_with_start_end = self.edges.clone();
 
         // add a copy for every original vertex
         let vertex_vertices = (0..og_nr_vertices)
             .map(|v| self.add_vertex(self.positions()[v] + copies_off))
             .collect_vec();
 
-        let (s_edge_vertices, t_edge_vertices, og_edge_vertices) = {
-            let mut s_edge_vertices = Vec::new();
-            let mut t_edge_vertices = Vec::new();
+        let (vl_edge_vertices, vr_edge_vertices, og_edge_vertices) = {
+            let mut vl_edge_vertices = Vec::new();
+            let mut vr_edge_vertices = Vec::new();
             let mut og_edge_vertices = Vec::new();
-            let pre_subdiv_edges = self.edges.clone();
-            pre_subdiv_edges.for_each_edge(|u, v| {
+            input_with_start_end.for_each_edge(|u, v| {
                 self.edges.remove_edge(u, v);
                 let edge_v_pos = Pos3::average([self.vertices[u], self.vertices[v]]);
                 let edge_v = self.add_vertex(edge_v_pos);
                 self.edges.add_edge(u, edge_v);
                 self.edges.add_edge(v, edge_v);
 
-                (if [u, v].contains(&s) {
-                    &mut s_edge_vertices
-                } else if [u, v].contains(&t) {
-                    &mut t_edge_vertices
+                (if [u, v].contains(&vl) {
+                    &mut vl_edge_vertices
+                } else if [u, v].contains(&vr) {
+                    &mut vr_edge_vertices
                 } else {
                     &mut og_edge_vertices
                 })
                 .push(edge_v);
             });
 
-            (s_edge_vertices, t_edge_vertices, og_edge_vertices)
+            (vl_edge_vertices, vr_edge_vertices, og_edge_vertices)
         };
-
-        // connect the vertex copies to the original vertices and to s and t
-        for (og_v, &copy_v) in izip!(0..(og_nr_vertices + 2), &vertex_vertices) {
-            self.edges.add_edge(og_v, copy_v);
-        }
 
         // turn original vertices into a clique (except the clique edges may be subdivided)
         for [u, v] in (0..(og_nr_vertices + 2)).array_combinations() {
             self.add_subdivided_edge(u, v, nr_subdivs);
         }
 
-        let zs = self.add_vertex(zs_pos);
-        let zt = self.add_vertex(zt_pos);
+        let zl = self.add_vertex(zl_pos);
+        let zr = self.add_vertex(zr_pos);
 
-        for &v in itertools::chain!(&s_edge_vertices, &og_edge_vertices, &vertex_vertices) {
-            self.add_subdivided_edge(v, zt, nr_subdivs);
+        // connect the vertex copies to the original vertices and to vl and vr
+        for (og_v, &copy_v) in izip!(0..(og_nr_vertices + 2), &vertex_vertices) {
+            self.add_subdivided_edge(og_v, copy_v, nr_subdivs);
         }
-        for &v in itertools::chain!(&t_edge_vertices, &og_edge_vertices, &vertex_vertices) {
-            self.add_subdivided_edge(v, zs, nr_subdivs);
+        for &copy_v in &vertex_vertices {
+            self.edges.add_edge(copy_v, zl);
+            self.edges.add_edge(copy_v, zr);
+        }
+
+        for &v in itertools::chain!(&vl_edge_vertices, &og_edge_vertices) {
+            self.add_subdivided_edge(v, zr, nr_subdivs);
+        }
+        for &v in itertools::chain!(&vr_edge_vertices, &og_edge_vertices) {
+            self.add_subdivided_edge(v, zl, nr_subdivs);
         }
 
         let fuse = (0..fuse_len)
-            .map(|i| self.add_vertex(fuse_start + (i as f32) * fuse_step))
+            .map(|i| self.add_vertex(fl_pos + (i as f32) * fuse_step))
             .collect_vec();
         self.edges.add_path_edges(fuse.iter().copied());
 
-        // the fuse is connected to fuse_watcher to allow clearing.
-        // only the ends however are connected directly, to guarantee that clearing takes time.
-        if let [fuse_start, fuse_inner @ .., fuse_end] = &fuse[..] {
-            self.add_subdivided_edge(*fuse_start, s, nr_subdivs);
-            self.add_subdivided_edge(*fuse_start, t, nr_subdivs);
-            self.add_subdivided_edge(*fuse_end, s, nr_subdivs);
-            self.add_subdivided_edge(*fuse_end, t, nr_subdivs);
+        if slim_fuse {
+            let diffuse = if nr_subdivs == 0 {
+                fuse.clone()
+            } else {
+                let fr_pos = self.vertices[*fuse.last().unwrap()];
+                let diffuse_step = (fr_pos - fl_pos) / (fuse_len as f32);
+                let diffuse_y = (vl_pos.y + 3.0 * fl_pos.y) / 4.0;
+                let dl_pos = Pos3::new(fl_pos.x, diffuse_y, fl_pos.z);
 
-            self.edges.add_edge(*fuse_start, zs);
-            self.edges.add_edge(*fuse_end, zt);
+                (0..fuse_len)
+                    .map(|i| self.add_vertex(dl_pos + (i as f32 + 0.5) * diffuse_step))
+                    .collect_vec()
+            };
+            self.edges.add_edge(*fuse.first().unwrap(), zl);
+            self.edges.add_edge(*fuse.last().unwrap(), zr);
 
-            for (&inner_left, &inner_right) in fuse_inner.iter().tuple_windows() {
-                let lpos = self.positions()[inner_left];
-                let rpos = self.positions()[inner_right];
+            for (&fi, &di) in izip!(&fuse, &diffuse) {
+                self.edges.add_edge(vl, di);
+                self.edges.add_edge(vr, di);
+                if fi != di {
+                    self.add_subdivided_edge(fi, di, nr_subdivs - 1);
+                }
+            }
+        } else if let &[fl, ref fuse_inner @ .., fr] = &fuse[..] {
+            let connector_y = (vl_pos.y + 3.0 * fl_pos.y) / 4.0;
+            // lift ends to same hight as the connector vertices,
+            // as the ends really are connector vertices themselfs.
+            self.vertices[fl].y = connector_y;
+            self.vertices[fr].y = connector_y;
+
+            if nr_subdivs != 0 {
+                let end_watcher_pos =
+                    Pos3::average([fl_pos, self.vertices[fr], vl_pos, vr_pos, vl_pos, vr_pos]);
+                let end_watcher = self.add_vertex(end_watcher_pos);
+                self.edges.add_edge(end_watcher, vl);
+                self.edges.add_edge(end_watcher, vr);
+                self.add_subdivided_edge(end_watcher, fl, nr_subdivs - 1);
+                self.add_subdivided_edge(end_watcher, fr, nr_subdivs - 1);
+            } else {
+                self.edges.add_edge(fl, vl);
+                self.edges.add_edge(fl, vr);
+                self.edges.add_edge(fr, vl);
+                self.edges.add_edge(fr, vr);
+            }
+
+            self.edges.add_edge(fl, zl);
+            self.edges.add_edge(fr, zr);
+
+            for (&il, &ir) in fuse_inner.iter().tuple_windows() {
                 // connector connects to two consecutive fuse vertices and to fuse_watcher.
                 // this way the fuse can be cleared by alternating between fuse_watcher and the
                 // connector vertices.
                 // note that this only works, because fuse_start and fuse_end are connected to
                 // fuse_watcher directly, thereby guaranteeing no seepage from the ends.
-                let connector_pos =
-                    Pos3::average([Pos3::average([s_pos, t_pos]), lpos, lpos, rpos, rpos]);
+                let mid = Pos3::average([self.vertices[il], self.vertices[ir]]);
+                let connector_pos = Pos3::new(mid.x, connector_y, mid.z);
                 let connector = self.add_vertex(connector_pos);
-                self.add_subdivided_edge(connector, s, nr_subdivs);
-                self.add_subdivided_edge(connector, t, nr_subdivs);
-                self.edges.add_edge(connector, inner_left);
-                self.edges.add_edge(connector, inner_right);
+                self.edges.add_edge(connector, vl);
+                self.edges.add_edge(connector, vr);
+                self.add_subdivided_edge(connector, il, nr_subdivs);
+                self.add_subdivided_edge(connector, ir, nr_subdivs);
             }
         }
     }
@@ -1182,7 +1222,10 @@ impl Embedding3D {
                     self.tranform_to_fog_hamilton_path_test(ends, true, vis);
                 },
                 &BuildStep::FogTestHamPath(ends, vis, HamTestVersion::Symmetric) => {
-                    self.tranform_to_fog_hamilton_path_test_sym(ends, vis);
+                    self.tranform_to_fog_hamilton_path_test_sym(ends, vis, false);
+                },
+                &BuildStep::FogTestHamPath(ends, vis, HamTestVersion::SymSmallFuse) => {
+                    self.tranform_to_fog_hamilton_path_test_sym(ends, vis, true);
                 },
                 BuildStep::FogTestIsGonnected => {
                     self.tranform_to_fog_hamilton_path_test(None, false, 1);
