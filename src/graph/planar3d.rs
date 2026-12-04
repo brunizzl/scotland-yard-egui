@@ -1023,8 +1023,8 @@ impl Embedding3D {
     }
 
     /// turns self into a graph that we assume inshallah to be cleanable by one
-    /// visibility-1 cleaner from speed-1 fog iff the orinal graph has a hamilton path between `ends`.
-    /// see [`shape::BuildStep::FogTestHamPath`].
+    /// cleaner from speed-1 fog iff the orinal graph has a hamilton path between `ends`.
+    /// see also [`shape::BuildStep::FogTestHamPath`].
     fn tranform_to_fog_hamilton_path_test_sym(
         &mut self,
         ends: Option<[usize; 2]>,
@@ -1034,7 +1034,12 @@ impl Embedding3D {
         if self.positions().is_empty() {
             return;
         }
-        // most edges the cleaner doesn't cross are subdivided into this many parts.
+        // assuming visibility 1, there are three kind of edges:
+        // those that are there for the cleaner to walk over,
+        // those for the fog to spread over and those for the cleaner to see across.
+        // the ones the cleaner sees across are subdivided with additional inner vertices.
+        // some subdivided edges may share some inner vertices,
+        // because these inner vertices must be cleaned as well.
         let nr_subdivs = visibility.saturating_sub(1);
 
         let og_nr_vertices = self.nr_vertices();
@@ -1043,7 +1048,7 @@ impl Embedding3D {
         // as the expected clearing route alternates between original vertices and edge_vertices.
         let fuse_len = 2 * og_nr_vertices + 1;
 
-        let (copies_off, (zl_pos, zr_pos), (vl_pos, vr_pos), fl_pos, fuse_step) = {
+        let (copies_off, (zl_pos, zr_pos), (vl_pos, vr_pos), fl_pos, fuse_step, diffuse_off) = {
             let mut og_bounding_box = egui::Rect::NOTHING;
             for pos in self.positions() {
                 og_bounding_box.extend_with(pos.xy());
@@ -1054,19 +1059,22 @@ impl Embedding3D {
 
             let og_center = Pos3::from_xy_z(og_bounding_box.center(), Z_OFFSET_2D);
             let len = og_bounding_box.size().max_elem();
+
             let copies_off = Vec3::from_xy(0.0, -len);
-            let zl_pos = og_center + Vec3::from_xy(-1.1 * len, -0.6 * len);
-            let zr_pos = og_center + Vec3::from_xy(1.1 * len, -0.6 * len);
+            let zl_pos = og_center + Vec3::from_xy(-1.15 * len, -0.6 * len);
+            let zr_pos = og_center + Vec3::from_xy(1.15 * len, -0.6 * len);
             let vl_pos = og_center + Vec3::from_xy(-1.05 * len, 0.25 * len);
             let vr_pos = og_center + Vec3::from_xy(1.05 * len, 0.25 * len);
-            let fl_pos = og_center + Vec3::from_xy(-1.1 * len, len);
-            let fuse_step = Vec3::from_xy(len / (fuse_len as f32 - 1.0) * 2.2, 0.0);
+            let fl_pos = og_center + Vec3::from_xy(-1.15 * len, len);
+            let fuse_step = (2.3 * len / (fuse_len as f32 - 1.0)) * Vec3::X;
+            let diffuse_offset = -0.2 * len * Vec3::Y;
             (
                 copies_off,
                 (zl_pos, zr_pos),
                 (vl_pos, vr_pos),
                 fl_pos,
                 fuse_step,
+                diffuse_offset,
             )
         };
 
@@ -1077,13 +1085,15 @@ impl Embedding3D {
             self.edges.add_edge(vl, u);
             self.edges.add_edge(vr, v);
         } else {
-            // s and t are connected to every original vertex
+            // vl and vr are connected to every original vertex
             for v in 0..og_nr_vertices {
                 self.edges.add_edge(v, vl);
                 self.edges.add_edge(v, vr);
             }
         }
-        let input_with_start_end = self.edges.clone();
+        // until now, the only added vertices are vl and vr
+        // and the only added edges are those to vl and vr.
+        let input_with_vl_vr = self.edges.clone();
 
         // add a copy for every original vertex
         let vertex_vertices = (0..og_nr_vertices)
@@ -1094,7 +1104,7 @@ impl Embedding3D {
             let mut vl_edge_vertices = Vec::new();
             let mut vr_edge_vertices = Vec::new();
             let mut og_edge_vertices = Vec::new();
-            input_with_start_end.for_each_edge(|u, v| {
+            input_with_vl_vr.for_each_edge(|u, v| {
                 self.edges.remove_edge(u, v);
                 let edge_v_pos = Pos3::average([self.vertices[u], self.vertices[v]]);
                 let edge_v = self.add_vertex(edge_v_pos);
@@ -1131,6 +1141,7 @@ impl Embedding3D {
             self.edges.add_edge(copy_v, zr);
         }
 
+        // connect edge vertices to zl and zr
         for &v in itertools::chain!(&vl_edge_vertices, &og_edge_vertices) {
             self.add_subdivided_edge(v, zr, nr_subdivs);
         }
@@ -1142,23 +1153,20 @@ impl Embedding3D {
             .map(|i| self.add_vertex(fl_pos + (i as f32) * fuse_step))
             .collect_vec();
         self.edges.add_path_edges(fuse.iter().copied());
+        let fr_pos = self.vertices[*fuse.last().unwrap()];
+
+        self.edges.add_edge(*fuse.first().unwrap(), zl);
+        self.edges.add_edge(*fuse.last().unwrap(), zr);
 
         if slim_fuse {
             let diffuse = if nr_subdivs == 0 {
                 fuse.clone()
             } else {
-                let fr_pos = self.vertices[*fuse.last().unwrap()];
-                let diffuse_step = (fr_pos - fl_pos) / (fuse_len as f32);
-                let diffuse_y = (vl_pos.y + 3.0 * fl_pos.y) / 4.0;
-                let dl_pos = Pos3::new(fl_pos.x, diffuse_y, fl_pos.z);
-
-                (0..fuse_len)
-                    .map(|i| self.add_vertex(dl_pos + (i as f32 + 0.5) * diffuse_step))
-                    .collect_vec()
+                let step = (fr_pos - fl_pos) / (fuse_len as f32);
+                let d0_pos = fl_pos + diffuse_off + 0.5 * step;
+                let add_di = |i: usize| self.add_vertex(d0_pos + (i as f32) * step);
+                (0..fuse_len).map(add_di).collect_vec()
             };
-            self.edges.add_edge(*fuse.first().unwrap(), zl);
-            self.edges.add_edge(*fuse.last().unwrap(), zr);
-
             for (&fi, &di) in izip!(&fuse, &diffuse) {
                 self.edges.add_edge(vl, di);
                 self.edges.add_edge(vr, di);
@@ -1167,15 +1175,13 @@ impl Embedding3D {
                 }
             }
         } else if let &[fl, ref fuse_inner @ .., fr] = &fuse[..] {
-            let connector_y = (vl_pos.y + 3.0 * fl_pos.y) / 4.0;
             // lift ends to same hight as the connector vertices,
-            // as the ends really are connector vertices themselfs.
-            self.vertices[fl].y = connector_y;
-            self.vertices[fr].y = connector_y;
+            // as the ends kinda are connector vertices themselfs.
+            self.vertices[fl] += diffuse_off;
+            self.vertices[fr] += diffuse_off;
 
             if nr_subdivs != 0 {
-                let end_watcher_pos =
-                    Pos3::average([fl_pos, self.vertices[fr], vl_pos, vr_pos, vl_pos, vr_pos]);
+                let end_watcher_pos = Pos3::average([fl_pos, fr_pos]) + 2.5 * diffuse_off;
                 let end_watcher = self.add_vertex(end_watcher_pos);
                 self.edges.add_edge(end_watcher, vl);
                 self.edges.add_edge(end_watcher, vr);
@@ -1188,22 +1194,13 @@ impl Embedding3D {
                 self.edges.add_edge(fr, vr);
             }
 
-            self.edges.add_edge(fl, zl);
-            self.edges.add_edge(fr, zr);
-
             for (&il, &ir) in fuse_inner.iter().tuple_windows() {
-                // connector connects to two consecutive fuse vertices and to fuse_watcher.
-                // this way the fuse can be cleared by alternating between fuse_watcher and the
-                // connector vertices.
-                // note that this only works, because fuse_start and fuse_end are connected to
-                // fuse_watcher directly, thereby guaranteeing no seepage from the ends.
-                let mid = Pos3::average([self.vertices[il], self.vertices[ir]]);
-                let connector_pos = Pos3::new(mid.x, connector_y, mid.z);
-                let connector = self.add_vertex(connector_pos);
-                self.edges.add_edge(connector, vl);
-                self.edges.add_edge(connector, vr);
-                self.add_subdivided_edge(connector, il, nr_subdivs);
-                self.add_subdivided_edge(connector, ir, nr_subdivs);
+                let diffuse_pos = self.vertices[il] + 0.5 * fuse_step + diffuse_off;
+                let diffuse = self.add_vertex(diffuse_pos);
+                self.edges.add_edge(diffuse, vl);
+                self.edges.add_edge(diffuse, vr);
+                self.add_subdivided_edge(diffuse, il, nr_subdivs);
+                self.add_subdivided_edge(diffuse, ir, nr_subdivs);
             }
         }
     }
