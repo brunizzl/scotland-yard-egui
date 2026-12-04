@@ -1824,14 +1824,13 @@ impl Info {
         };
         let draw_text_at = |pos: Pos3, txt: String| {
             if !txt.is_empty() {
-                use egui::text::LayoutJob;
+                use egui::{epaint::TextShape, text::LayoutJob};
                 let mut layout_job = LayoutJob::simple_singleline(txt, font.clone(), color);
                 layout_job.halign = egui::Align::Center;
                 let galley = ui.fonts_mut(|f| f.layout_job(layout_job));
                 let screen_pos = con.cam().transform(pos);
                 let above_pos = screen_pos + text_shift;
-                let text =
-                    egui::Shape::Text(egui::epaint::TextShape::new(above_pos, galley, color));
+                let text = egui::Shape::Text(TextShape::new(above_pos, galley, color));
                 con.painter.add(text);
             }
         };

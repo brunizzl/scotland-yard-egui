@@ -213,32 +213,41 @@ impl Character {
         painter: &Painter,
         character_size: f32,
         style: &CharactersStyle,
+        extra_info: Option<String>,
     ) {
+        use egui::epaint::CircleShape;
+        let base_color = style.base_color(self.id);
+        let glow_color = style.glow_color(self.id);
+        let symbol_color = style.symbol_color();
         //draw circle
         {
-            use egui::epaint::CircleShape;
-            let mut circle =
-                CircleShape::filled(draw_pos, character_size, style.base_color(self.id));
+            let mut circle = CircleShape::filled(draw_pos, character_size, base_color);
             if self.on_node {
-                circle.stroke = Stroke::new(character_size * 0.375, style.glow_color(self.id));
+                circle.stroke = Stroke::new(character_size * 0.375, glow_color);
             }
             painter.add(egui::Shape::Circle(circle));
         }
 
+        // draw extra
+        if let Some(extra) = extra_info {
+            let extra_pos = draw_pos + character_size * vec2(1.0, -1.0);
+            let extra_size = character_size * 0.65;
+            let font = egui::FontId::proportional(extra_size);
+
+            let circle = CircleShape::filled(extra_pos, 0.85 * extra_size, glow_color);
+            painter.add(egui::Shape::Circle(circle));
+
+            let align = egui::Align2::CENTER_CENTER;
+            painter.text(extra_pos, align, extra, font, symbol_color);
+        }
+
         //draw emoji
-        let font = egui::FontId::proportional(character_size * 2.0);
-        let emoji_pos = draw_pos - character_size * vec2(0.0, 1.25);
-        let emoji_str = self.id.emoji().to_string();
-        let mut layout_job =
-            egui::text::LayoutJob::simple(emoji_str, font, style.symbol_color(), 100.0);
-        layout_job.halign = egui::Align::Center;
-        let galley = painter.ctx().fonts_mut(|f| f.layout_job(layout_job));
-        let emoji = egui::Shape::Text(egui::epaint::TextShape::new(
-            emoji_pos,
-            galley,
-            style.symbol_color(),
-        ));
-        painter.add(emoji);
+        {
+            let align = egui::Align2::CENTER_CENTER;
+            let emoji = self.id.emoji().to_string();
+            let font = egui::FontId::proportional(character_size * 2.0);
+            painter.text(draw_pos, align, emoji, font, symbol_color);
+        }
     }
 
     fn draw_small_at_node(&self, con: &DrawContext<'_>, style: &CharactersStyle) {
@@ -256,6 +265,7 @@ impl Character {
         nr_others_at_same_pos: usize,
         drag_enabled: bool,
         style: &CharactersStyle,
+        extra: Option<String>,
     ) -> Option<Change> {
         let move_rect = con.cam().to_screen().move_rect;
         let character_size = f32::max(6.0, con.scale * 15.0) * style.size();
@@ -270,7 +280,7 @@ impl Character {
             },
         };
 
-        self.draw_large_at(draw_screen_pos, &con.painter, character_size, style);
+        self.draw_large_at(draw_screen_pos, &con.painter, character_size, style, extra);
         if !drag_enabled {
             return None;
         }
@@ -1216,6 +1226,9 @@ impl State {
         let positions = PosVec::from_iter(self.characters.iter().map(|c| c.nearest_vertex));
         let mut delete = None;
 
+        let robber_energy_raw = self.maybe_curr_robber_energy();
+        let robber_energy_string = || robber_energy_raw.map(|e| e.to_string());
+
         for i in 0..self.characters.len() {
             let ch = &mut self.characters[i];
             let nr_others_at_same_pos =
@@ -1227,7 +1240,8 @@ impl State {
                 continue;
             }
 
-            let res = ch.drag_and_draw(ui, con, nr_others_at_same_pos, drag_enabled, style);
+            let extra = ch.id.is_robber().then(robber_energy_string).flatten();
+            let res = ch.drag_and_draw(ui, con, nr_others_at_same_pos, drag_enabled, style, extra);
             let Some(change) = res else {
                 continue;
             };
