@@ -3,8 +3,6 @@ use std::{
     collections::{HashMap, VecDeque},
 };
 
-use web_time::{Duration, Instant};
-
 use itertools::{Itertools, izip};
 
 use egui::{Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -425,16 +423,6 @@ pub struct State {
     pub show_past_steps: bool,
     pub show_allowed_next_steps: bool,
 
-    /// if active, fst is random generator, snd is time of last step.
-    /// these are grouped like this, to make random steps reproducable:
-    /// every time the "random steps" option is activated, the Lcg starts with the same state.
-    #[serde(skip)]
-    random_steps: Option<(crate::rand::Lcg, Instant)>,
-    #[serde(skip)]
-    nr_random_steps_at_once: usize,
-    #[serde(skip)]
-    random_update_period: Duration,
-
     #[serde(skip)]
     pub robber_changed: bool,
     #[serde(skip)]
@@ -476,10 +464,6 @@ impl State {
 
             show_past_steps: false,
             show_allowed_next_steps: false,
-
-            random_steps: None,
-            nr_random_steps_at_once: 1,
-            random_update_period: Duration::ZERO,
 
             robber_changed: false,
             cop_changed: false,
@@ -817,93 +801,6 @@ impl State {
         self.future_moves.clear();
 
         Some(())
-    }
-
-    pub fn make_random_next_step(
-        &mut self,
-        edges: &EdgeList,
-        positions: &[Pos3],
-        queue: &mut VecDeque<usize>,
-    ) -> bool {
-        let mut last_id = self.last_moved().map_or(Id::Robber, |c| c.id());
-
-        let Some((ref mut gentor, ref mut step_time)) = self.random_steps else {
-            return false;
-        };
-        let now = Instant::now();
-        if (now - *step_time) >= self.random_update_period.mul_f64(0.8) {
-            *step_time = now;
-        } else {
-            return false;
-        }
-
-        let character_options =
-            self.characters.iter().positions(Character::is_active).collect_vec();
-        if character_options.is_empty() {
-            return false;
-        }
-        let mut need_update = vec![false; self.characters.len()];
-
-        let mut change = false;
-        let mut with_right_job = Vec::new();
-        for _ in 0..self.nr_random_steps_at_once {
-            with_right_job.clear();
-            with_right_job.extend(
-                character_options
-                    .iter()
-                    .copied()
-                    .filter(|&i| !self.characters[i].id().same_job(last_id)),
-            );
-            if with_right_job.is_empty() {
-                last_id = match last_id {
-                    Id::Cop(_) => Id::Robber,
-                    Id::Robber => Id::Cop(0),
-                };
-                continue;
-            }
-
-            let ch_index = {
-                let choice = gentor.next() as usize % with_right_job.len();
-                with_right_job[choice]
-            };
-            let ch = &mut self.characters[ch_index];
-            last_id = ch.id();
-
-            // choose a step to take
-            let last_v = if ch.past_vertices.len() >= 2 {
-                debug_assert_eq!(ch.past_vertices.last(), Some(&ch.vertex()));
-                ch.past_vertices[ch.past_vertices.len() - 2]
-            } else {
-                usize::MAX
-            };
-            let step_options =
-                edges.neighbors_of(ch.vertex()).filter(|&n| n != last_v).collect_vec();
-            if step_options.is_empty() {
-                continue;
-            }
-            let next_v_index = gentor.next() as usize % step_options.len();
-            let next_v = step_options[next_v_index];
-
-            // update state
-            ch.set_vertex_no_dist_update(next_v, positions);
-            need_update[ch_index] = true;
-            self.past_moves.push((ch_index, next_v));
-            self.future_moves.clear();
-
-            change = true;
-        }
-
-        for (i, need_up) in izip!(0.., need_update) {
-            if need_up {
-                self.update_character(i, edges, queue);
-            }
-        }
-
-        if self.past_moves.len() >= 20_000 {
-            self.forget_move_history();
-        }
-
-        change
     }
 
     /// forgets the current move history and instead inserts the passed fog clearing sequence as future moves.
@@ -1301,27 +1198,6 @@ impl State {
                     }
                 });
             });
-
-            ui.add_space(8.0);
-            let mut make_random_steps = self.random_steps.is_some();
-            ui.add(egui::Checkbox::new(&mut make_random_steps, "random moves"));
-            {
-                let nr = &mut self.nr_random_steps_at_once;
-                add_drag_value(ui, nr, "moves per update", 1..=100, 1);
-
-                let mut period = self.random_update_period.as_secs_f32();
-                const STEP: f32 = std::f32::consts::SQRT_2;
-                add_drag_value(ui, &mut period, "update period [s]", 0.125..=16.0, STEP);
-                self.random_update_period = Duration::from_secs_f32(period);
-            }
-            if make_random_steps != self.random_steps.is_some() {
-                self.random_steps =
-                    make_random_steps.then(|| (crate::rand::Lcg::new(0), Instant::now()));
-            }
-            if make_random_steps {
-                change |= self.make_random_next_step(map.edges(), map.positions(), queue);
-                ui.ctx().request_repaint_after(self.random_update_period);
-            }
         });
 
         change
