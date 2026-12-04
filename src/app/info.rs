@@ -1171,7 +1171,7 @@ impl Info {
         }
     }
 
-    fn take_screenshot(&mut self, con: &DrawContext<'_>, text_shift: Vec2) {
+    fn take_screenshot(&mut self, con: &DrawContext<'_>) {
         if !NATIVE || (!self.take_tikz_screenshot && !self.take_cetz_screenshot) {
             return;
         }
@@ -1240,11 +1240,10 @@ impl Info {
                 header,
                 &con.painter,
                 *con.screen(),
-                text_shift,
                 character::emojis_as_latex_commands(),
             );
         } else {
-            super::cetz::draw_to_file(file_name, header, &con.painter, *con.screen(), text_shift);
+            super::cetz::draw_to_file(file_name, header, &con.painter, *con.screen());
         }
     }
 
@@ -1809,14 +1808,10 @@ impl Info {
         }
     }
 
-    /// returns how the drawn text is shifted relatve to the vertex, in screen coordinates
-    fn draw_numbers(&self, ui: &Ui, con: &DrawContext<'_>) -> Vec2 {
+    fn draw_numbers(&self, ui: &Ui, con: &DrawContext<'_>) {
         use graph::grid::Dirs;
 
         let font = egui::FontId::proportional(12.0 * self.options.number_style.size * con.scale);
-        // shift pos upwards (negative y direction), so text is centered on vertex
-        // why the heck is the best value not 0.5 btw?
-        let text_shift = font.size * Vec2::new(0.0, -0.53);
         let color = if ui.global_style().visuals.dark_mode {
             color::WHITE
         } else {
@@ -1824,14 +1819,9 @@ impl Info {
         };
         let draw_text_at = |pos: Pos3, txt: String| {
             if !txt.is_empty() {
-                use egui::{epaint::TextShape, text::LayoutJob};
-                let mut layout_job = LayoutJob::simple_singleline(txt, font.clone(), color);
-                layout_job.halign = egui::Align::Center;
-                let galley = ui.fonts_mut(|f| f.layout_job(layout_job));
                 let screen_pos = con.cam().transform(pos);
-                let above_pos = screen_pos + text_shift;
-                let text = egui::Shape::Text(TextShape::new(above_pos, galley, color));
-                con.painter.add(text);
+                let align = egui::Align2::CENTER_CENTER;
+                con.painter.text(screen_pos, align, txt, font.clone(), color);
             }
         };
         macro_rules! draw {
@@ -2011,8 +2001,6 @@ impl Info {
             },
             VertexSymbolInfo::None => {},
         }
-
-        text_shift
     }
 
     fn draw_best_cop_moves(&self, con: &DrawContext<'_>) {
@@ -2096,7 +2084,6 @@ impl Info {
             (Vec3::ZERO, Vec3::ZERO, indices)
         };
 
-        let mut text_shift = egui::Vec2::ZERO;
         for (&ix, &iy) in itertools::iproduct!(indices, indices) {
             let (ch_style, drag) = if ix == 0 && iy == 0 {
                 // only the "real" repetition is interactable
@@ -2120,14 +2107,14 @@ impl Info {
             self.characters
                 .draw_allowed_next_steps(&ch_style, con, draw_all_steps);
             self.draw_best_cop_moves(con);
-            text_shift = self.draw_numbers(ui, con);
+            self.draw_numbers(ui, con);
             self.characters
                 .update_and_draw(ui, &ch_style, con, drag, &mut self.queue);
 
             con.cam.shift_world_by(-offset);
         }
 
-        self.take_screenshot(con, text_shift);
+        self.take_screenshot(con);
 
         self.frame_number += 1;
     }

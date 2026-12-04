@@ -6,6 +6,8 @@ use egui::{
     *,
 };
 
+use itertools::Itertools;
+
 use super::tikz::to_unique_str;
 use crate::geo;
 
@@ -14,6 +16,7 @@ struct CetzPicture {
     header: String,
     content: String,
     color_names: HashMap<[u8; 4], String>,
+    position_names: HashMap<[i64; 2], (Pos2, String)>,
     to_cetz: RectTransform,
     curr_stroke: egui::Stroke,
     curr_fill: Color32,
@@ -23,13 +26,17 @@ struct CetzPicture {
 impl CetzPicture {
     fn color_name(&mut self, color: Color32) -> String {
         let color_array = color.to_array();
-        if let Some(name) = self.color_names.get(&color_array) {
-            return name.clone();
-        }
-        let identifier = to_unique_str(self.color_names.len() + 1);
-        let new_name = format!("c{identifier}");
-        self.color_names.insert(color_array, new_name.clone());
-        new_name
+        let new_index = self.color_names.len();
+        let create = || format!("c{}", to_unique_str(new_index));
+        self.color_names.entry(color_array).or_insert_with(create).clone()
+    }
+
+    fn transformed_pos_name(&mut self, screen_pos: Pos2) -> String {
+        let pos = self.to_cetz.transform_pos(screen_pos);
+        let pos_array = <[f32; 2]>::from(pos).map(|x| (x * 10_000.0) as i64);
+        let new_index = self.position_names.len();
+        let create = || (pos, format!("p{}", to_unique_str(new_index)));
+        self.position_names.entry(pos_array).or_insert_with(create).1.clone()
     }
 
     fn add_command(&mut self, line: &str) {
@@ -70,6 +77,7 @@ impl CetzPicture {
             header,
             content: String::new(),
             color_names: HashMap::new(),
+            position_names: HashMap::new(),
             to_cetz: RectTransform::from_to(clip_rect, tikz_rect),
             curr_stroke: Stroke::NONE,
             curr_fill: Color32::TRANSPARENT,
@@ -113,7 +121,7 @@ impl CetzPicture {
         }
     }
 
-    fn add_shapes(&mut self, shapes: &[Shape], text_shift: egui::Vec2) {
+    fn add_shapes(&mut self, shapes: &[Shape]) {
         let coord_scale = self.coord_scale();
         let text_scale = |t: &TextShape| {
             let font_size = t.galley.job.sections[0].format.font_id.size;
@@ -125,9 +133,9 @@ impl CetzPicture {
                 Shape::Circle(c) => {
                     self.update_stroke(c.stroke.width, c.stroke.color);
                     let mut command = {
-                        let Pos2 { x, y } = self.to_cetz.transform_pos(c.center);
+                        let pos = self.transformed_pos_name(c.center);
                         let r = c.radius * coord_scale;
-                        format!("circle(({x:+.6}, {y:+.6}), radius: {r:.6}")
+                        format!("circle({pos}, radius: {r:.6}")
                     };
                     self.update_fill(c.fill, shapes.get(i + 1), &mut command);
                     command += ");";
@@ -137,21 +145,20 @@ impl CetzPicture {
                     let points = geo::line_from_to(points[0], points[1]);
                     if let Some(points) = self.border.trim(points) {
                         let points: [_; 2] = points.into();
-                        let Pos2 { x: ax, y: ay } = self.to_cetz.transform_pos(points[0]);
-                        let Pos2 { x: bx, y: by } = self.to_cetz.transform_pos(points[1]);
+                        let a = self.transformed_pos_name(points[0]);
+                        let b = self.transformed_pos_name(points[1]);
 
                         self.update_stroke(stroke.width, stroke.color);
-                        self.add_command(&format!(
-                            "line(({ax:+.6},{ay:+.6}), ({bx:+.6},{by:+.6}));",
-                        ));
+                        self.add_command(&format!("line({a}, {b});",));
                     }
                 },
                 Shape::Text(t) => {
-                    let Pos2 { x, y } = self.to_cetz.transform_pos(t.pos - text_shift);
+                    let text_center = t.pos + 0.5 * t.galley.size();
+                    let pos = self.transformed_pos_name(text_center);
                     let scale = text_scale(t);
+                    let color = self.color_name(t.override_text_color.unwrap_or(t.fallback_color));
                     let mut command =
-                        format!("content(({x:+.6}, {y:+.6}), text(size: {scale:.6}pt");
-                    self.update_fill(t.fallback_color, shapes.get(i + 1), &mut command);
+                        format!("content({pos}, text(size: {scale:.6}pt, fill: {color}");
                     command += &format!(")[{}]);", t.galley.job.text);
                     self.add_command(&command);
                 },
@@ -160,8 +167,8 @@ impl CetzPicture {
 
                     let mut sep = "";
                     for &point in &ps.points {
-                        let Pos2 { x, y } = self.to_cetz.transform_pos(point);
-                        command += &format!("{sep}({x:+.6}, {y:+.6})");
+                        let pos = self.transformed_pos_name(point);
+                        command += &format!("{sep}{pos}");
                         sep = ", ";
                     }
 
@@ -198,15 +205,24 @@ impl Drop for CetzPicture {
         // note: this requires installation of the correct font on your system.
         // the font is found within the egui / eframe source code on github.
         write("#set text(font: \"Noto Emoji\");\n");
-        write("\n#import \"@preview/cetz:0.3.2\";\n");
+        write("\n#import \"@preview/cetz:0.5.3\";\n");
         write("#cetz.canvas({\n");
         write("    import cetz.draw: *;\n");
-        for (&[r, g, b, a], name) in &self.color_names {
-            write(&format!(
-                "    let {name} = color.rgb({r}, {g}, {b}, {a});\n"
-            ));
+        {
+            let colors = self.color_names.iter().sorted_by(|a, b| a.1.cmp(b.1));
+            for (&[r, g, b, a], name) in colors {
+                write(&format!(
+                    "    let {name} = color.rgb({r}, {g}, {b}, {a});\n"
+                ));
+            }
         }
         write("    scale(y: -100%);\n");
+        {
+            let positions = self.position_names.values().sorted_by_key(|(_, n)| n);
+            for (Pos2 { x, y }, name) in positions {
+                write(&format!("    let {name} = ({x:+.6}, {y:+.6});\n"));
+            }
+        }
         write(&self.content);
         write("})");
     }
@@ -265,7 +281,6 @@ pub fn draw_to_file(
     header: String,
     content: &egui::Painter,
     clip: Rect,
-    text_shift: egui::Vec2,
 ) {
     let mut pic = CetzPicture::new(file_name, header, clip);
     let mut all_visible_shapes = Vec::new();
@@ -276,5 +291,5 @@ pub fn draw_to_file(
         }
     });
     sort_color_slices(&mut all_visible_shapes);
-    pic.add_shapes(&all_visible_shapes, text_shift);
+    pic.add_shapes(&all_visible_shapes);
 }
