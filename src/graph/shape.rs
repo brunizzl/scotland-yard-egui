@@ -500,16 +500,13 @@ impl CustomBuild {
 
     /// returns an identifier. the user must ensure that this is unique.
     pub fn print_name(&self) -> String {
-        if self.name != Self::DEFAULT_NAME {
-            return self.name.clone();
-        }
-
-        let nr_vertices = self.build_steps.iter().filter(|s| s.is_vertex()).count();
+        let name = &self.name;
+        let nr_manual_vertices = self.build_steps.iter().filter(|s| s.is_vertex()).count();
 
         let is_edge = |s: &&_| matches!(s, BuildStep::Edge(_, _));
-        let nr_edges = self.build_steps.iter().filter(is_edge).count();
+        let nr_manual_edges = self.build_steps.iter().filter(is_edge).count();
 
-        format!("{}-{nr_vertices}-{nr_edges}", Self::DEFAULT_NAME)
+        format!("{name}-{nr_manual_vertices}V-{nr_manual_edges}E")
     }
 
     /// the removal build steps cannot be parsed and should only
