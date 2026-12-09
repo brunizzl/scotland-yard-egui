@@ -1031,9 +1031,6 @@ impl Embedding3D {
         visibility: usize,
         slim_fuse: bool,
     ) {
-        if self.positions().is_empty() {
-            return;
-        }
         // assuming visibility 1, there are three kind of edges:
         // those that are there for the cleaner to walk over,
         // those for the fog to spread over and those for the cleaner to see across.
@@ -1053,6 +1050,9 @@ impl Embedding3D {
             for pos in self.positions() {
                 og_bounding_box.extend_with(pos.xy());
             }
+            if self.positions().is_empty() {
+                og_bounding_box.extend_with(egui::Pos2::ZERO);
+            }
             // let the region stretch a bit beyond the extreme vertices
             let size = og_bounding_box.size().max_elem().max(0.5);
             og_bounding_box = og_bounding_box.expand(size / 4.0);
@@ -1066,7 +1066,7 @@ impl Embedding3D {
             let vl_pos = og_center + Vec3::from_xy(-1.05 * len, 0.25 * len);
             let vr_pos = og_center + Vec3::from_xy(1.05 * len, 0.25 * len);
             let fl_pos = og_center + Vec3::from_xy(-1.15 * len, len);
-            let fuse_step = (2.3 * len / (fuse_len as f32 - 1.0)) * Vec3::X;
+            let fuse_step = (2.3 * len / (fuse_len as f32 - 1.0).max(1.0)) * Vec3::X;
             let diffuse_offset = -0.2 * len * Vec3::Y;
             (
                 copies_off,
@@ -1255,8 +1255,7 @@ impl Embedding3D {
                     }
                 },
                 &BuildStep::DeleteVertex(v) => {
-                    // don't allow creation of the empty graph :o
-                    if self.vertices.len() > v && self.vertices.len() > 1 {
+                    if self.vertices.len() > v {
                         self.vertices.remove(v);
                         self.edges.remove_vertex(v);
                     }
@@ -1267,6 +1266,11 @@ impl Embedding3D {
                     }
                 },
             }
+        }
+
+        // don't allow creation of the empty graph :o
+        if self.nr_vertices() == 0 {
+            self.add_vertex(Pos3::from_xy_z(egui::Pos2::ZERO, Z_OFFSET_2D));
         }
 
         let keep_symmetry = steps.iter().all(|s| matches!(s, BuildStep::NeighNeighs(_)));
