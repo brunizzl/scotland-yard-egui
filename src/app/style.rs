@@ -63,7 +63,7 @@ pub fn draw_options(
             return;
         }
     }
-    let window_id = egui::Id::from("Style Options");
+    let window_id = egui::Id::unique((size as *const _, "Style Options"));
     egui::Area::new(window_id)
         .fixed_pos(ui.cursor().left_top())
         .show(ui.ctx(), |ui| {

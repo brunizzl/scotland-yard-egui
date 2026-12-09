@@ -258,14 +258,14 @@ impl eframe::App for State {
                 ui.horizontal(|ui| {
                     const COMPILE_DATETIME: &str = compile_time::datetime_str!();
                     //add spaces to force minimum width of sidebar
-                    let compile_info = format!("last compiled: {COMPILE_DATETIME} ");
+                    let compile_info = format!("last compiled: {COMPILE_DATETIME}       ");
                     ui.add(Label::new(compile_info).extend());
                     if ui.button("⏴").on_hover_text("minimise menu ([ctrl] + [B])").clicked() {
                         self.menu_visible = false;
                     }
                 });
                 ui.horizontal(|ui| {
-                    egui::widgets::global_theme_preference_switch(ui);
+                    egui::widgets::global_theme_preference_buttons(ui);
                     self.dark_mode = ui.visuals().dark_mode;
 
                     draw_usage_info(ui);

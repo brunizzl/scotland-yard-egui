@@ -15,7 +15,7 @@ fn radio_button(checked: bool, fill: Color32, ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
 
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::RadioButton, ui.is_enabled(), checked, "")
+        egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), checked, "")
     });
 
     if ui.is_rect_visible(rect) {

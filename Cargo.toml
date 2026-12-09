@@ -8,8 +8,8 @@ default-run = "scotland-yard-egui"
 
 
 [dependencies]
-egui = "0.36"
-eframe = { version = "0.36", default-features = false, features = [
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
+eframe = { version = "0.38", default-features = false, features = [
     "default_fonts", # Embed the default egui fonts.
     "glow",          # Use the glow rendering backend. Alternative: "wgpu".
     "persistence",   # Enable restoring app state when restarting the app.

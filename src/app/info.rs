@@ -1400,7 +1400,7 @@ impl Info {
         });
 
         if let Some(key) = held_key {
-            let id = egui::Id::new((&self.options as *const _, "tooltip-fast-switch"));
+            let id = egui::Id::unique((&self.options as *const _, "tooltip-fast-switch"));
             let anchor = if ui.input(|info| info.pointer.has_pointer()) {
                 egui::PopupAnchor::Pointer
             } else {
@@ -1408,7 +1408,7 @@ impl Info {
             };
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, anchor).show(|ui| {
                 let opts = &self.options;
-                let add_unwrapped = |ui: &mut Ui, txt| {
+                let add_nonwrapped = |ui: &mut Ui, txt| {
                     ui.add(Label::new(txt).extend());
                 };
                 match key {
@@ -1417,10 +1417,10 @@ impl Info {
                         for (n, info) in izip!(0.., last_infos) {
                             let s = info.name_str();
                             if n == 0 {
-                                add_unwrapped(ui, s.to_string());
+                                add_nonwrapped(ui, s.to_string());
                                 ui.separator();
                             } else {
-                                add_unwrapped(ui, format!("{n}: {s}"));
+                                add_nonwrapped(ui, format!("{n}: {s}"));
                             }
                         }
                     },
@@ -1429,10 +1429,10 @@ impl Info {
                         for (n, info) in izip!(0.., last_infos) {
                             let s = info.name_str();
                             if n == 0 {
-                                add_unwrapped(ui, s.to_string());
+                                add_nonwrapped(ui, s.to_string());
                                 ui.separator();
                             } else {
-                                add_unwrapped(ui, format!("{n}: {s}"));
+                                add_nonwrapped(ui, format!("{n}: {s}"));
                             }
                         }
                     },
@@ -1440,10 +1440,10 @@ impl Info {
                         const SIZE: Vec2 = Vec2::new(28.0, 14.0); //14.0 is default text size
                         for (n, &c) in izip!(1.., &opts.manual.colors) {
                             ui.horizontal(|ui| {
-                                add_unwrapped(ui, format!("{n}: "));
+                                add_nonwrapped(ui, format!("{n}: "));
                                 egui::color_picker::show_color(ui, c, SIZE);
                                 if n - 1 == self.manual_markers.active_bit {
-                                    add_unwrapped(ui, String::from("⬅"));
+                                    add_nonwrapped(ui, String::from("⬅"));
                                 }
                             });
                         }
