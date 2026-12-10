@@ -51,8 +51,9 @@ impl Coords {
 
     pub const fn dirs(self, norm: Norm) -> Dirs {
         let (e1, e2, e3) = self.shortest_path_dirs(norm);
-        // this works for both hex and quad, as in the quad case we have `e3 == 0`.
-        let e1pos = (e1 > 0) as u8;
+        // this works for both norms, as for quad holds `e3 == 0`.
+        #[allow(clippy::identity_op)]
+        let e1pos = (e1 > 0) as u8 * (1 << 0);
         let e3neg = (e3 < 0) as u8 * (1 << 1);
         let e2pos = (e2 > 0) as u8 * (1 << 2);
         let e1neg = (e1 < 0) as u8 * (1 << 3);
@@ -137,7 +138,7 @@ impl OrderedColWise {
     }
 
     pub fn coordinates_of(&self, v: usize) -> Coords {
-        // note: both computations rely on `v >= 0`, which we now to be the case, cause `usize`
+        // note: both computations rely on `v >= 0`, which we know to be the case, cause `usize`
         let x = (v / self.len) as isize;
         let y = (v % self.len) as isize;
         Coords { x, y }
@@ -158,14 +159,18 @@ impl OrderedColWise {
 /// - negative e2 coordinate (y in [`Coords`])
 ///
 /// The same is done with square coordinates, therefore bits 1 and 4 are always 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Dirs(pub u8);
 
+impl std::fmt::Debug for Dirs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Dirs({:#010b})", self.0)
+    }
+}
+
 impl Dirs {
     const MASK: u8 = (1 << 6) - 1;
-    const FST_BIT: u8 = 1 << 0;
-    const LST_BIT: u8 = 1 << 5;
 
     pub const fn all(norm: Norm) -> Self {
         match norm {
@@ -194,7 +199,7 @@ impl Dirs {
 
     #[inline(always)]
     pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
+        (self.0 & other.0) == other.0
     }
 
     #[inline(always)]
@@ -224,23 +229,12 @@ impl Dirs {
 
     #[inline(always)]
     pub const fn rotate_right_hex(self) -> Self {
-        let mut raw = self.0 >> 1;
-        if self.0 & Self::FST_BIT != 0 {
-            raw |= Self::LST_BIT;
-        }
-        debug_assert!(raw & Self::MASK == raw);
-        Self(raw)
+        Self(((self.0 >> 1) | (self.0 << 5)) & Self::MASK)
     }
 
     #[inline(always)]
     pub const fn rotate_left_hex(self) -> Self {
-        let mut raw = self.0 << 1;
-        if self.0 & Self::LST_BIT != 0 {
-            raw |= Self::FST_BIT;
-            raw &= Self::MASK;
-        }
-        debug_assert!(raw & Self::MASK == raw);
-        Self(raw)
+        Self(((self.0 << 1) | (self.0 >> 5)) & Self::MASK)
     }
 
     pub const fn add_adjacent_on_hex(self) -> Self {
@@ -253,8 +247,8 @@ impl Dirs {
     }
 
     pub const fn connected_on(self, norm: Norm) -> bool {
-        const fn compute_connected(square: bool) -> [bool; 64] {
-            let mut res = [false; 64];
+        const fn compute_connected(norm: Norm) -> u64 {
+            let mut res = 0u64;
             let mut union: u8 = 0;
             while union < 64 {
                 let mut nr_flips = 0;
@@ -263,9 +257,13 @@ impl Dirs {
                 let mut i = 1;
                 while i < 6 {
                     // bits 1 and 4 on a square grid are not used, because
-                    // this is where we store how any steps we took in direction e3.
+                    // this is where we store how many steps we took in direction e3.
                     // -> skip these
-                    if !square || (i != 1 && i != 4) {
+                    let i_is_used = match norm {
+                        Norm::Hex => true,
+                        Norm::Quad => i != 1 && i != 4,
+                    };
+                    if i_is_used {
                         let curr_bit = (union & (1 << i)) != 0;
                         if curr_bit != last_bit {
                             nr_flips += 1;
@@ -275,17 +273,22 @@ impl Dirs {
                     i += 1;
                 }
                 assert!((fst_bit == last_bit) == (nr_flips % 2 == 0));
-                res[union as usize] = nr_flips <= 2;
+                if nr_flips <= 2 {
+                    res |= 1u64 << union;
+                }
                 union += 1;
             }
             res
         }
-        const HEX_CONNECTED: [bool; 64] = compute_connected(false);
-        const QUAD_CONNECTED: [bool; 64] = compute_connected(true);
-        match norm {
-            Norm::Hex => HEX_CONNECTED[self.0 as usize],
-            Norm::Quad => QUAD_CONNECTED[self.0 as usize],
-        }
+        const HEX_CONNECTED: u64 = compute_connected(Norm::Hex);
+        const QUAD_CONNECTED: u64 = compute_connected(Norm::Quad);
+
+        debug_assert!(Self::all(norm).contains(self));
+        let lookup = match norm {
+            Norm::Hex => HEX_CONNECTED,
+            Norm::Quad => QUAD_CONNECTED,
+        };
+        (lookup & (1u64 << self.0)) != 0
     }
 
     /// same order as [`Norm::unit_directions`]
@@ -469,6 +472,8 @@ mod test {
             let dirs = Dirs(raw);
             assert_eq!(dirs.rotate_left_hex().rotate_right_hex(), dirs);
             assert_eq!(dirs.rotate_right_hex().rotate_left_hex(), dirs);
+            assert_eq!(dirs.rotate_left_hex().count(), dirs.count());
+            assert_eq!(dirs.rotate_right_hex().count(), dirs.count());
         }
     }
 
@@ -476,7 +481,7 @@ mod test {
     fn connected_sections() {
         {
             let norm = Norm::Hex;
-            let [a, b, c, d, e, f] = [1, 2, 4, 8, 16, 32];
+            let [a, b, c, d, e, f] = [0, 1, 2, 3, 4, 5].map(|i| 1 << i);
             assert!(Dirs(a | b | d | e | f).connected_on(norm));
             assert!(Dirs(a | b | c).connected_on(norm));
             assert!(Dirs(a | b).connected_on(norm));
@@ -491,7 +496,7 @@ mod test {
         }
         {
             let norm = Norm::Quad;
-            let [a, b, c, d] = [1, 4, 8, 32];
+            let [a, b, c, d] = [0, 2, 3, 5].map(|i| 1 << i);
             assert!(Dirs(a | c | d).connected_on(norm));
             assert!(Dirs(a | b | d).connected_on(norm));
             assert!(Dirs(a | b | c).connected_on(norm));
@@ -508,8 +513,7 @@ mod test {
 
     #[test]
     fn adjacent_directions_are_connected() {
-        for i in 0..6 {
-            let single_dir = Dirs(1 << i);
+        for single_dir in Dirs::unit_bits(Norm::Hex) {
             let three_dirs = single_dir.add_adjacent_on_hex();
             assert!(three_dirs.0.count_ones() == 3);
             assert!(three_dirs.connected_on(Norm::Hex));
