@@ -90,6 +90,7 @@ const FOG_TEST_IS_CONNECTED_NAME: &str = "ZsgTest";
 
 impl BuildStep {
     pub const EXPLAINER: &str = "\
+        Available Commands:\n\
         N<dist>: <dist>-distance and closer vertices become neighbors\n\
         D<divide>: every edge becomes path with <divide> many inner vertices\n\
         V<index>(<x>,<y>): vertex at coordinates (<x>, <y>) / 1000\n    \
@@ -531,9 +532,6 @@ impl CustomBuild {
             });
 
             ui.add_space(5.0);
-            ui.label(BuildStep::EXPLAINER);
-
-            ui.add_space(5.0);
             ui.label(format!("Base: {}", self.basis.name_str()));
 
             ui.add_space(5.0);
@@ -562,6 +560,9 @@ impl CustomBuild {
                 self.parse_build_steps();
                 change = true;
             }
+
+            ui.add_space(5.0);
+            ui.label(BuildStep::EXPLAINER);
 
             if delete_button.clicked() {
                 // important: keep basis.

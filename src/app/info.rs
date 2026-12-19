@@ -1235,46 +1235,38 @@ impl Info {
             )
         };
 
-        use super::{cetz::CetzPicture, tikz::TikzPicture};
-        let mut screenshot = String::new();
-        if is_tikz {
+        let screenshot = if is_tikz {
             let emoji_map = character::emojis_as_latex_commands();
-            let tikz = TikzPicture::draw(header, &con.painter, *con.screen(), emoji_map);
-            tikz.write_into(&mut screenshot);
+            super::tikz::draw(header, &con.painter, *con.screen(), emoji_map)
         } else {
-            let cetz = CetzPicture::draw(header, &con.painter, *con.screen());
-            cetz.write_into(&mut screenshot);
+            super::cetz::draw(header, &con.painter, *con.screen())
         };
-        self.last_screenshot = Some(screenshot);
 
-        if !NATIVE {
-            return;
-        }
-
-        let file_name = {
-            let name = &self.screenshot_name[..];
-            let file_end = if is_tikz { "tex" } else { "typ" };
-            if name.is_empty() {
+        if NATIVE {
+            let raw_name = if self.screenshot_name.is_empty() {
                 use chrono::{Datelike, Local, Timelike};
                 let now = Local::now();
                 let date = now.date_naive();
-                let date_str = format!("{}-{}-{}", date.year(), date.month(), date.day());
+                let (year, month, day) = (date.year(), date.month(), date.day());
                 let time = now.time();
-                let time_str = format!("{}-{}-{}", time.hour(), time.minute(), time.second());
-                std::path::PathBuf::from(format!("screenshots/{date_str}--{time_str}.{file_end}"))
+                let (hour, minute, sec) = (time.hour(), time.minute(), time.second());
+                format!("{year}-{month}-{day}--{hour}-{minute}-{sec}")
             } else {
-                std::path::PathBuf::from(format!("screenshots/{name}.{file_end}",))
-            }
-        };
-        let mut file = match std::fs::File::create(&file_name) {
-            Ok(f) => f,
-            Err(e) => {
-                println!("{e}");
-                return;
-            },
-        };
-        let raw_bytes = self.last_screenshot.as_ref().unwrap().as_bytes();
-        file.write_all(raw_bytes).ok();
+                self.screenshot_name.clone()
+            };
+            let end = if is_tikz { "tex" } else { "typ" };
+            let file_name = std::path::PathBuf::from(format!("screenshots/{raw_name}.{end}"));
+            let mut file = match std::fs::File::create(&file_name) {
+                Ok(f) => f,
+                Err(e) => {
+                    println!("{e}");
+                    return;
+                },
+            };
+            file.write_all(screenshot.as_bytes()).ok();
+        }
+
+        self.last_screenshot = Some(screenshot);
     }
 
     #[must_use]

@@ -9,7 +9,7 @@ use egui::{
 use super::tikz::{sorted_names, to_unique_str};
 use crate::geo;
 
-pub struct CetzPicture {
+struct CetzPicture {
     header: String,
     content: String,
     color_names: HashMap<[u8; 4], String>,
@@ -188,8 +188,9 @@ impl CetzPicture {
         }
     }
 
-    pub fn write_into(&self, mut w: impl std::fmt::Write) {
-        let mut write = |data: &str| w.write_str(data).ok();
+    fn assemble(&self) -> String {
+        let mut res = String::new();
+        let mut write = |data: &str| res.push_str(data);
         write(&self.header);
         // note: this requires installation of the correct font on your system.
         // the font is found within the egui / eframe source code on github.
@@ -214,20 +215,7 @@ impl CetzPicture {
         }
         write(&self.content);
         write("})");
-    }
-
-    pub fn draw(header: String, content: &egui::Painter, clip: Rect) -> Self {
-        let mut pic = Self::new(header, clip);
-        let mut all_visible_shapes = Vec::new();
-        content.for_each_shape(|clipped| {
-            let bounding_box = clipped.shape.visual_bounding_rect();
-            if clip.intersects(bounding_box) {
-                all_visible_shapes.push(clipped.shape.clone());
-            }
-        });
-        sort_color_slices(&mut all_visible_shapes);
-        pic.add_shapes(&all_visible_shapes);
-        pic
+        res
     }
 }
 
@@ -277,4 +265,18 @@ fn sort_color_slices(shapes: &mut [Shape]) {
         });
         i = j;
     }
+}
+
+pub fn draw(header: String, content: &egui::Painter, clip: Rect) -> String {
+    let mut pic = CetzPicture::new(header, clip);
+    let mut all_visible_shapes = Vec::new();
+    content.for_each_shape(|clipped| {
+        let bounding_box = clipped.shape.visual_bounding_rect();
+        if clip.intersects(bounding_box) {
+            all_visible_shapes.push(clipped.shape.clone());
+        }
+    });
+    sort_color_slices(&mut all_visible_shapes);
+    pic.add_shapes(&all_visible_shapes);
+    pic.assemble()
 }

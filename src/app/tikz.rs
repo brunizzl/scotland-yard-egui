@@ -36,7 +36,7 @@ where
     names.sorted_by_key(order).collect()
 }
 
-pub struct TikzPicture {
+struct TikzPicture {
     header: String,
     content: String,
     color_names: HashMap<[u8; 4], String>,
@@ -190,8 +190,9 @@ impl TikzPicture {
         }
     }
 
-    pub fn write_into(&self, mut w: impl std::fmt::Write) {
-        let mut write = |data: &str| w.write_str(data).ok();
+    fn assemble(&self) -> String {
+        let mut res = String::new();
+        let mut write = |data: &str| res.push_str(data);
         write(&self.header);
         write("\\begin{tikzpicture}\n");
         {
@@ -215,18 +216,19 @@ impl TikzPicture {
         write(&self.content);
         write("  \\end{scope}\n");
         write("\\end{tikzpicture}\n");
+        res
     }
+}
 
-    pub fn draw(header: String, content: &egui::Painter, clip: Rect, replace: StrMap) -> Self {
-        let mut pic = Self::new(header, clip, replace);
-        let mut all_visible_shapes = Vec::new();
-        content.for_each_shape(|clipped| {
-            let bounding_box = clipped.shape.visual_bounding_rect();
-            if clip.intersects(bounding_box) {
-                all_visible_shapes.push(clipped.shape.clone());
-            }
-        });
-        pic.add_shapes(&all_visible_shapes);
-        pic
-    }
+pub fn draw(header: String, content: &egui::Painter, clip: Rect, replace: StrMap) -> String {
+    let mut pic = TikzPicture::new(header, clip, replace);
+    let mut all_visible_shapes = Vec::new();
+    content.for_each_shape(|clipped| {
+        let bounding_box = clipped.shape.visual_bounding_rect();
+        if clip.intersects(bounding_box) {
+            all_visible_shapes.push(clipped.shape.clone());
+        }
+    });
+    pic.add_shapes(&all_visible_shapes);
+    pic.assemble()
 }
