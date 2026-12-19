@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::io::Write;
 
 use itertools::{Itertools, izip};
 
@@ -713,6 +714,7 @@ pub struct Info {
     take_tikz_screenshot: bool,
     take_cetz_screenshot: bool,
     screenshot_name: String,
+    last_screenshot: Option<String>,
 }
 
 mod storage_keys {
@@ -750,6 +752,7 @@ impl Default for Info {
             take_tikz_screenshot: false,
             take_cetz_screenshot: false,
             screenshot_name: String::new(),
+            last_screenshot: None,
         }
     }
 }
@@ -797,6 +800,7 @@ impl Info {
             take_tikz_screenshot: false,
             take_cetz_screenshot: false,
             screenshot_name: String::new(),
+            last_screenshot: None,
         }
     }
 
@@ -835,20 +839,31 @@ impl Info {
             self.register_change_now();
         }
 
-        if NATIVE {
-            ui.collapsing("📷 Screenshots", |ui| {
+        ui.collapsing("📷 Screenshots", |ui| {
+            if NATIVE {
                 ui.horizontal(|ui| {
                     ui.label("Name: ");
                     ui.text_edit_singleline(&mut self.screenshot_name);
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Take Screenshot: ");
-                    self.take_tikz_screenshot = ui.button("TikZ").clicked();
-                    self.take_cetz_screenshot = ui.button("CeTZ").clicked();
-                });
-                ui.add_space(5.0);
+            }
+            ui.horizontal(|ui| {
+                ui.label("Take Screenshot: ");
+                self.take_tikz_screenshot = ui.button("TikZ").clicked();
+                self.take_cetz_screenshot = ui.button("CeTZ").clicked();
             });
-        }
+            if let Some(last) = &self.last_screenshot {
+                crate::app::menu_button_closing_outside(ui, "last: ", |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        let mono = egui::RichText::from(last).monospace();
+                        let label = egui::Label::new(mono);
+                        ui.add(label.wrap_mode(egui::TextWrapMode::Extend));
+                    });
+                });
+            } else {
+                ui.add_enabled(false, egui::Button::new("last: "));
+            }
+            ui.add_space(5.0);
+        });
     }
 
     fn change_tool_to(&mut self, new: MouseTool) {
@@ -1172,25 +1187,10 @@ impl Info {
     }
 
     fn take_screenshot(&mut self, con: &DrawContext<'_>) {
-        if !NATIVE || (!self.take_tikz_screenshot && !self.take_cetz_screenshot) {
+        if !self.take_tikz_screenshot && !self.take_cetz_screenshot {
             return;
         }
         let is_tikz = self.take_tikz_screenshot;
-        let file_name = {
-            let name = &self.screenshot_name[..];
-            let file_end = if is_tikz { "tex" } else { "typ" };
-            if name.is_empty() {
-                use chrono::{Datelike, Local, Timelike};
-                let now = Local::now();
-                let date = now.date_naive();
-                let date_str = format!("{}-{}-{}", date.year(), date.month(), date.day());
-                let time = now.time();
-                let time_str = format!("{}-{}-{}", time.hour(), time.minute(), time.second());
-                std::path::PathBuf::from(format!("screenshots/{date_str}--{time_str}.{file_end}"))
-            } else {
-                std::path::PathBuf::from(format!("screenshots/{name}.{file_end}",))
-            }
-        };
         let header = {
             let shape = con.map.shape().variant_string();
             let res = con.map.shape().resolution();
@@ -1234,17 +1234,47 @@ impl Info {
                 \n"
             )
         };
+
+        use super::{cetz::CetzPicture, tikz::TikzPicture};
+        let mut screenshot = String::new();
         if is_tikz {
-            super::tikz::draw_to_file(
-                file_name,
-                header,
-                &con.painter,
-                *con.screen(),
-                character::emojis_as_latex_commands(),
-            );
+            let emoji_map = character::emojis_as_latex_commands();
+            let tikz = TikzPicture::draw(header, &con.painter, *con.screen(), emoji_map);
+            tikz.write_into(&mut screenshot);
         } else {
-            super::cetz::draw_to_file(file_name, header, &con.painter, *con.screen());
+            let cetz = CetzPicture::draw(header, &con.painter, *con.screen());
+            cetz.write_into(&mut screenshot);
+        };
+        self.last_screenshot = Some(screenshot);
+
+        if !NATIVE {
+            return;
         }
+
+        let file_name = {
+            let name = &self.screenshot_name[..];
+            let file_end = if is_tikz { "tex" } else { "typ" };
+            if name.is_empty() {
+                use chrono::{Datelike, Local, Timelike};
+                let now = Local::now();
+                let date = now.date_naive();
+                let date_str = format!("{}-{}-{}", date.year(), date.month(), date.day());
+                let time = now.time();
+                let time_str = format!("{}-{}-{}", time.hour(), time.minute(), time.second());
+                std::path::PathBuf::from(format!("screenshots/{date_str}--{time_str}.{file_end}"))
+            } else {
+                std::path::PathBuf::from(format!("screenshots/{name}.{file_end}",))
+            }
+        };
+        let mut file = match std::fs::File::create(&file_name) {
+            Ok(f) => f,
+            Err(e) => {
+                println!("{e}");
+                return;
+            },
+        };
+        let raw_bytes = self.last_screenshot.as_ref().unwrap().as_bytes();
+        file.write_all(raw_bytes).ok();
     }
 
     #[must_use]

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fs::File, io::Write};
+use std::collections::HashMap;
 
 use egui::{
     Color32, Pos2, Rect, Shape,
@@ -9,8 +9,7 @@ use egui::{
 use super::tikz::{sorted_names, to_unique_str};
 use crate::geo;
 
-struct CetzPicture {
-    file_name: std::path::PathBuf,
+pub struct CetzPicture {
     header: String,
     content: String,
     color_names: HashMap<[u8; 4], String>,
@@ -58,7 +57,7 @@ impl CetzPicture {
     /// egui has the origin in the left upper corner with the y-axis pointing down.
     /// tikz has the origin in the left lower corner with the y-axis pointing up.
     /// we use `clip_rect` to find the transformation to get us from egui to tikz coordinates.
-    fn new(file_name: std::path::PathBuf, header: String, clip_rect: Rect) -> Self {
+    fn new(header: String, clip_rect: Rect) -> Self {
         let is_comment = |line: &str| {
             let trimmed = line.trim();
             trimmed.starts_with("//") || trimmed.is_empty()
@@ -71,7 +70,6 @@ impl CetzPicture {
         };
         let border = geo::BoundedRect::from_rect(clip_rect);
         Self {
-            file_name,
             header,
             content: String::new(),
             color_names: HashMap::new(),
@@ -189,18 +187,9 @@ impl CetzPicture {
             }
         }
     }
-}
 
-impl Drop for CetzPicture {
-    fn drop(&mut self) {
-        let mut file = match File::create(&self.file_name) {
-            Ok(f) => f,
-            Err(e) => {
-                println!("{e}");
-                return;
-            },
-        };
-        let mut write = |data: &str| file.write_all(data.as_bytes()).ok();
+    pub fn write_into(&self, mut w: impl std::fmt::Write) {
+        let mut write = |data: &str| w.write_str(data).ok();
         write(&self.header);
         // note: this requires installation of the correct font on your system.
         // the font is found within the egui / eframe source code on github.
@@ -225,6 +214,20 @@ impl Drop for CetzPicture {
         }
         write(&self.content);
         write("})");
+    }
+
+    pub fn draw(header: String, content: &egui::Painter, clip: Rect) -> Self {
+        let mut pic = Self::new(header, clip);
+        let mut all_visible_shapes = Vec::new();
+        content.for_each_shape(|clipped| {
+            let bounding_box = clipped.shape.visual_bounding_rect();
+            if clip.intersects(bounding_box) {
+                all_visible_shapes.push(clipped.shape.clone());
+            }
+        });
+        sort_color_slices(&mut all_visible_shapes);
+        pic.add_shapes(&all_visible_shapes);
+        pic
     }
 }
 
@@ -274,22 +277,4 @@ fn sort_color_slices(shapes: &mut [Shape]) {
         });
         i = j;
     }
-}
-
-pub fn draw_to_file(
-    file_name: std::path::PathBuf,
-    header: String,
-    content: &egui::Painter,
-    clip: Rect,
-) {
-    let mut pic = CetzPicture::new(file_name, header, clip);
-    let mut all_visible_shapes = Vec::new();
-    content.for_each_shape(|clipped| {
-        let bounding_box = clipped.shape.visual_bounding_rect();
-        if clip.intersects(bounding_box) {
-            all_visible_shapes.push(clipped.shape.clone());
-        }
-    });
-    sort_color_slices(&mut all_visible_shapes);
-    pic.add_shapes(&all_visible_shapes);
 }

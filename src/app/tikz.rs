@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fs::File, io::Write};
+use std::collections::HashMap;
 
 use egui::{Color32, Pos2, Rect, Shape, emath::RectTransform, epaint::TextShape};
 use itertools::Itertools;
@@ -36,8 +36,7 @@ where
     names.sorted_by_key(order).collect()
 }
 
-struct TikzPicture {
-    file_name: std::path::PathBuf,
+pub struct TikzPicture {
     header: String,
     content: String,
     color_names: HashMap<[u8; 4], String>,
@@ -84,12 +83,7 @@ impl TikzPicture {
     /// egui has the origin in the left upper corner with the y-axis pointing down.
     /// tikz has the origin in the left lower corner with the y-axis pointing up.
     /// we use `clip_rect` to find the transformation to get us from egui to tikz coordinates.
-    fn new(
-        file_name: std::path::PathBuf,
-        header: String,
-        clip_rect: Rect,
-        text_replacements: StrMap,
-    ) -> Self {
+    fn new(header: String, clip_rect: Rect, text_replacements: StrMap) -> Self {
         let is_comment = |line: &str| {
             let trimmed = line.trim();
             trimmed.starts_with('%') || trimmed.is_empty()
@@ -102,7 +96,6 @@ impl TikzPicture {
         };
         let border = geo::BoundedRect::from_rect(clip_rect);
         Self {
-            file_name,
             header,
             content: String::new(),
             color_names: HashMap::new(),
@@ -196,18 +189,9 @@ impl TikzPicture {
             }
         }
     }
-}
 
-impl Drop for TikzPicture {
-    fn drop(&mut self) {
-        let mut file = match File::create(&self.file_name) {
-            Ok(f) => f,
-            Err(e) => {
-                println!("{e}");
-                return;
-            },
-        };
-        let mut write = |data: &str| file.write_all(data.as_bytes()).ok();
+    pub fn write_into(&self, mut w: impl std::fmt::Write) {
+        let mut write = |data: &str| w.write_str(data).ok();
         write(&self.header);
         write("\\begin{tikzpicture}\n");
         {
@@ -232,22 +216,17 @@ impl Drop for TikzPicture {
         write("  \\end{scope}\n");
         write("\\end{tikzpicture}\n");
     }
-}
 
-pub fn draw_to_file(
-    file_name: std::path::PathBuf,
-    header: String,
-    content: &egui::Painter,
-    clip: Rect,
-    replace: StrMap,
-) {
-    let mut pic = TikzPicture::new(file_name, header, clip, replace);
-    let mut all_visible_shapes = Vec::new();
-    content.for_each_shape(|clipped| {
-        let bounding_box = clipped.shape.visual_bounding_rect();
-        if clip.intersects(bounding_box) {
-            all_visible_shapes.push(clipped.shape.clone());
-        }
-    });
-    pic.add_shapes(&all_visible_shapes);
+    pub fn draw(header: String, content: &egui::Painter, clip: Rect, replace: StrMap) -> Self {
+        let mut pic = Self::new(header, clip, replace);
+        let mut all_visible_shapes = Vec::new();
+        content.for_each_shape(|clipped| {
+            let bounding_box = clipped.shape.visual_bounding_rect();
+            if clip.intersects(bounding_box) {
+                all_visible_shapes.push(clipped.shape.clone());
+            }
+        });
+        pic.add_shapes(&all_visible_shapes);
+        pic
+    }
 }

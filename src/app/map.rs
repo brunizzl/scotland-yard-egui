@@ -221,7 +221,7 @@ impl Map {
 
     #[must_use]
     pub fn draw_menu(&mut self, ui: &mut Ui) -> bool {
-        ui.collapsing("Map", |ui| {
+        ui.collapsing("Graph", |ui| {
             let curr_shape = self.data.shape_mut();
             let old_shape = if cfg!(debug_assertions) {
                 curr_shape.clone()

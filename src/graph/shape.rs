@@ -524,7 +524,7 @@ impl CustomBuild {
     #[must_use]
     pub fn draw_menu(&mut self, ui: &mut egui::Ui) -> (bool, Option<Shape>) {
         let mut change = false;
-        let draw = |ui: &mut egui::Ui| {
+        let draw_inner = |ui: &mut egui::Ui| {
             ui.horizontal(|ui| {
                 ui.label("Name:");
                 ui.text_edit_singleline(&mut self.name);
@@ -557,12 +557,8 @@ impl CustomBuild {
                 .inner;
 
             ui.add_space(5.0);
-            let text_edit = egui::ScrollArea::vertical()
-                .min_scrolled_height(ui.content_rect().height() * 0.35)
-                .show(ui, |ui| {
-                    ui.text_edit_multiline(&mut self.build_steps_string)
-                });
-            if text_edit.inner.lost_focus() || recompute_button.clicked() {
+            let text_edit = ui.code_editor(&mut self.build_steps_string);
+            if text_edit.lost_focus() || recompute_button.clicked() {
                 self.parse_build_steps();
                 change = true;
             }
@@ -581,7 +577,12 @@ impl CustomBuild {
                 .then(|| std::mem::replace(&mut self.basis, Shape::SingleVertex))
         };
 
-        let menu_response = crate::app::menu_button_closing_outside(ui, "Build Steps", draw);
+        let menu_response = crate::app::menu_button_closing_outside(ui, "Build Steps", |ui| {
+            egui::ScrollArea::vertical()
+                .min_scrolled_height(ui.content_rect().height() * 0.65)
+                .show(ui, draw_inner)
+                .inner
+        });
         let stolen_base = menu_response.inner.flatten();
         (change, stolen_base)
     }
@@ -694,7 +695,8 @@ impl FromFile {
                 crate::app::menu_button_closing_outside(ui, "☺", |ui| {
                     ui.label("parsed data:");
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        let label = egui::Label::new(steps_string);
+                        let mono = egui::RichText::from(steps_string).monospace();
+                        let label = egui::Label::new(mono);
                         ui.add(label.wrap_mode(egui::TextWrapMode::Extend));
                     });
                 });
