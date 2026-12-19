@@ -1,29 +1,40 @@
 use std::{collections::HashMap, fs::File, io::Write};
 
-use egui::{emath::RectTransform, epaint::TextShape, *};
+use egui::{Color32, Pos2, Rect, Shape, emath::RectTransform, epaint::TextShape};
 use itertools::Itertools;
 
 use crate::geo;
 
-pub fn to_unique_str(mut nr: usize) -> String {
+/// returns `nr` encoded in big-endian base 26 with each digit being a big alphabet character
+/// and with `prefix` in front.
+pub fn to_unique_str(mut nr: usize, prefix: u8) -> String {
     const ALPHABET_LEN: usize = 26;
-    const ALPHABET: [char; ALPHABET_LEN] = [
-        'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R',
-        'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    ];
-    if nr == 0 {
-        return String::from(ALPHABET[0]);
-    }
-    let mut res = String::new();
-    while nr != 0 {
-        let next_digit = nr % ALPHABET_LEN;
+    const ALPHABET: [u8; ALPHABET_LEN] = *b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut digits = Vec::new();
+    loop {
+        digits.push(ALPHABET[nr % ALPHABET_LEN]);
         nr /= ALPHABET_LEN;
-        res.push(ALPHABET[next_digit]);
+        if nr == 0 {
+            // we usually expect nr to be smaller than 26^2 => all strings get same length
+            if digits.len() == 1 {
+                digits.push(ALPHABET[0]);
+            }
+            digits.push(prefix);
+            digits.reverse();
+            return String::from_utf8(digits).unwrap();
+        }
     }
-    res
 }
 
 type StrMap = HashMap<&'static str, &'static str>;
+
+pub fn sorted_names<'a, K, I>(names: I) -> Vec<(&'a K, &'a String)>
+where
+    I: Iterator<Item = (&'a K, &'a String)>,
+{
+    let order = |(_, name): &(&'a K, &'a String)| (name.len(), &name[..]);
+    names.sorted_by_key(order).collect()
+}
 
 struct TikzPicture {
     file_name: std::path::PathBuf,
@@ -40,7 +51,7 @@ impl TikzPicture {
     fn color_name(&mut self, color: Color32) -> String {
         let color_array = color.to_array();
         let new_index = self.color_names.len();
-        let create = || format!("c{}", to_unique_str(new_index));
+        let create = || to_unique_str(new_index, b'c');
         self.color_names.entry(color_array).or_insert_with(create).clone()
     }
 
@@ -48,7 +59,7 @@ impl TikzPicture {
         let pos = self.to_tikz.transform_pos(screen_pos);
         let pos_array = <[f32; 2]>::from(pos).map(|x| (x * 10_000.0) as i64);
         let new_index = self.position_names.len();
-        let create = || (pos, format!("p{}", to_unique_str(new_index)));
+        let create = || (pos, to_unique_str(new_index, b'p'));
         self.position_names.entry(pos_array).or_insert_with(create).1.clone()
     }
 
@@ -85,8 +96,8 @@ impl TikzPicture {
         };
         assert!(header.split('\n').all(is_comment));
         let tikz_rect = {
-            let x_range = Rangef::new(0.0, 8.0);
-            let y_range = Rangef::new(0.0, 8.0 / clip_rect.aspect_ratio());
+            let x_range = egui::Rangef::new(0.0, 8.0);
+            let y_range = egui::Rangef::new(0.0, 8.0 / clip_rect.aspect_ratio());
             Rect::from_x_y_ranges(x_range, y_range)
         };
         let border = geo::BoundedRect::from_rect(clip_rect);
@@ -165,19 +176,23 @@ impl TikzPicture {
                     ));
                 },
                 Shape::Path(ps) => {
-                    if !ps.closed {
-                        unimplemented!("So far only closed paths can be turned into tikz.");
-                    }
                     let color = self.color_name(ps.fill);
                     let mut command = format!("\\fill[{color}] ");
+                    let mut sep = "";
                     for &point in &ps.points {
                         let pos = self.transformed_pos_name(point);
-                        command += &format!("({pos}) -- ");
+                        command += &format!("{sep}({pos})");
+                        sep = " -- ";
                     }
-                    command += "cycle;";
+                    command += match ps.closed {
+                        true => " -- cycle;",
+                        false => ";",
+                    };
                     self.add_command(&command);
                 },
-                _ => {},
+                s => {
+                    self.add_command(&format!("% can't draw \"{s:?}\""));
+                },
             }
         }
     }
@@ -196,8 +211,8 @@ impl Drop for TikzPicture {
         write(&self.header);
         write("\\begin{tikzpicture}\n");
         {
-            let colors = self.color_names.iter().sorted_by(|a, b| a.1.cmp(b.1));
-            for (&[r, g, b, _], name) in colors {
+            let colors = sorted_names(self.color_names.iter());
+            for ([r, g, b, _], name) in colors {
                 write(&format!(
                     "  \\definecolor{{{name}}}{{RGB}}{{{r},{g},{b}}}\n"
                 ));
@@ -208,7 +223,7 @@ impl Drop for TikzPicture {
             self.to_tikz.from().height() * self.coord_scale()
         ));
         {
-            let positions = self.position_names.values().sorted_by_key(|(_, n)| n);
+            let positions = sorted_names(self.position_names.values().map(|(a, b)| (a, b)));
             for (Pos2 { x, y }, name) in positions {
                 write(&format!("    \\coordinate ({name}) at ({x:.6},{y:.6});\n"));
             }

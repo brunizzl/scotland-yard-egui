@@ -1,14 +1,12 @@
 use std::{collections::HashMap, fs::File, io::Write};
 
 use egui::{
+    Color32, Pos2, Rect, Shape,
     emath::RectTransform,
     epaint::{ColorMode, TextShape},
-    *,
 };
 
-use itertools::Itertools;
-
-use super::tikz::to_unique_str;
+use super::tikz::{sorted_names, to_unique_str};
 use crate::geo;
 
 struct CetzPicture {
@@ -27,7 +25,7 @@ impl CetzPicture {
     fn color_name(&mut self, color: Color32) -> String {
         let color_array = color.to_array();
         let new_index = self.color_names.len();
-        let create = || format!("c{}", to_unique_str(new_index));
+        let create = || to_unique_str(new_index, b'c');
         self.color_names.entry(color_array).or_insert_with(create).clone()
     }
 
@@ -35,7 +33,7 @@ impl CetzPicture {
         let pos = self.to_cetz.transform_pos(screen_pos);
         let pos_array = <[f32; 2]>::from(pos).map(|x| (x * 10_000.0) as i64);
         let new_index = self.position_names.len();
-        let create = || (pos, format!("p{}", to_unique_str(new_index)));
+        let create = || (pos, to_unique_str(new_index, b'p'));
         self.position_names.entry(pos_array).or_insert_with(create).1.clone()
     }
 
@@ -66,9 +64,9 @@ impl CetzPicture {
             trimmed.starts_with("//") || trimmed.is_empty()
         };
         assert!(header.split('\n').all(is_comment));
-        let tikz_rect = {
-            let x_range = Rangef::new(0.0, 8.0);
-            let y_range = Rangef::new(0.0, 8.0 / clip_rect.aspect_ratio());
+        let cetz_rect = {
+            let x_range = egui::Rangef::new(0.0, 8.0);
+            let y_range = egui::Rangef::new(0.0, 8.0 / clip_rect.aspect_ratio());
             Rect::from_x_y_ranges(x_range, y_range)
         };
         let border = geo::BoundedRect::from_rect(clip_rect);
@@ -78,8 +76,8 @@ impl CetzPicture {
             content: String::new(),
             color_names: HashMap::new(),
             position_names: HashMap::new(),
-            to_cetz: RectTransform::from_to(clip_rect, tikz_rect),
-            curr_stroke: Stroke::NONE,
+            to_cetz: RectTransform::from_to(clip_rect, cetz_rect),
+            curr_stroke: egui::Stroke::NONE,
             curr_fill: Color32::TRANSPARENT,
             border,
         }
@@ -185,7 +183,9 @@ impl CetzPicture {
                     command += ");";
                     self.add_command(&command);
                 },
-                _ => {},
+                s => {
+                    self.add_command(&format!("// can't draw \"{s:?}\""));
+                },
             }
         }
     }
@@ -209,8 +209,8 @@ impl Drop for CetzPicture {
         write("#cetz.canvas({\n");
         write("    import cetz.draw: *;\n");
         {
-            let colors = self.color_names.iter().sorted_by(|a, b| a.1.cmp(b.1));
-            for (&[r, g, b, a], name) in colors {
+            let colors = sorted_names(self.color_names.iter());
+            for ([r, g, b, a], name) in colors {
                 write(&format!(
                     "    let {name} = color.rgb({r}, {g}, {b}, {a});\n"
                 ));
@@ -218,7 +218,7 @@ impl Drop for CetzPicture {
         }
         write("    scale(y: -100%);\n");
         {
-            let positions = self.position_names.values().sorted_by_key(|(_, n)| n);
+            let positions = sorted_names(self.position_names.values().map(|(a, b)| (a, b)));
             for (Pos2 { x, y }, name) in positions {
                 write(&format!("    let {name} = ({x:+.6}, {y:+.6});\n"));
             }
@@ -267,7 +267,7 @@ fn sort_color_slices(shapes: &mut [Shape]) {
         // make sure, to cover the same cases, as the color_of function above!
         same_color_slice.sort_by_key(|s: &Shape| match s {
             Shape::Circle(_) => 0,
-            Shape::LineSegment { points: _, stroke: _ } => 1,
+            Shape::LineSegment { .. } => 1,
             Shape::Text(_) => 2,
             Shape::Path(_) => 3,
             _ => 4,
