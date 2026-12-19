@@ -852,7 +852,7 @@ impl Info {
                 self.take_cetz_screenshot = ui.button("CeTZ").clicked();
             });
             if let Some(last) = &self.last_screenshot {
-                crate::app::menu_button_closing_outside(ui, "last: ", |ui| {
+                crate::app::menu_button_closing_outside(ui, "view last screenshot", |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         let mono = egui::RichText::from(last).monospace();
                         let label = egui::Label::new(mono);
@@ -860,7 +860,7 @@ impl Info {
                     });
                 });
             } else {
-                ui.add_enabled(false, egui::Button::new("last: "));
+                ui.add_enabled(false, egui::Button::new("view last screenshot"));
             }
             ui.add_space(5.0);
         });
