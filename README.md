@@ -34,9 +34,6 @@ On Fedora Rawhide you need to run:
 
 ### Nice To Have TODOs
 
-* extract base functionality of EdgeList to own thing
-* step away from EdgeList and towards BoolCsr
-* (maybe to facilitate the above) add "Edges" trait that has the immutable part of the behavior of EdgeList 
 * add randomly (with seed 👀) triangulated torus as graph option
 * add randomly (with seed 👀) triangulated closed surface as graph option
 * platonic symmetry as own type (way faster to compute than explicit, only switch to explicit in bruteforce)
