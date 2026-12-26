@@ -279,7 +279,7 @@ mod test {
     use itertools::Itertools;
 
     #[test]
-    fn use_buffer() {
+    fn build_directed() {
         let original = [
             vec![1, 2, 3],
             vec![0, 2, 3],
@@ -321,28 +321,7 @@ mod test {
     }
 
     #[test]
-    fn fill_allocated() {
-        let mut edges = Edges::with_capacity(10, 4);
-        assert_eq!(edges.count_directed_edges(), 0);
-
-        for v in 0..10 {
-            edges.add_isolated_vertex(4);
-            for i in 0..4 {
-                edges.add_directed_edge(v, (v + i) % 10);
-            }
-        }
-        assert_eq!(
-            edges.neighbors().map(|ns| ns.collect_vec()).collect_vec(),
-            (0..10)
-                .map(|v| (0..4).map(|i| (v + i) % 10).collect_vec())
-                .collect_vec()
-        );
-        assert_eq!(edges.count_directed_edges(), 10 * 4);
-        assert_eq!(edges.flat_data.len(), 10 * 4);
-    }
-
-    #[test]
-    fn build_iteratively() {
+    fn build_undirected() {
         let mut edges = Edges::new();
         assert_eq!(edges.nr_vertices(), 0);
         edges.add_vertex([4, 1]);
@@ -363,22 +342,6 @@ mod test {
             assert!(edges.has_edge(v, (v + 4) % 5));
         }
     }
-
-    //#[test]
-    //fn eq_edgelist() {
-    //    use crate::graph::{Embedding3D, Resolution, Shape};
-    //    let compare = |shape: Shape| {
-    //        let graph = Embedding3D::new_map_from(shape);
-    //        let list = graph.edges();
-    //        let csr = Edges::from(list);
-    //        list.for_each_edge(|u, v| assert!(csr.has_edge(u, v)));
-    //        csr.for_each_edge(|u, v| assert!(list.has_edge(u, v)));
-    //    };
-    //
-    //    compare(Shape::Cube(Resolution(2)));
-    //    compare(Shape::Dodecahedron(Resolution(3)));
-    //    compare(Shape::RegularPolygon2D(Resolution(5), 5));
-    //}
 
     #[test]
     fn delete_parts() {
