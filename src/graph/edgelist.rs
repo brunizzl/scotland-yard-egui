@@ -74,6 +74,7 @@ pub struct EdgeList {
     entries: Vec<Index>,
 }
 
+#[allow(dead_code)]
 impl EdgeList {
     /// upper bound for edge indices
     pub fn used_space(&self) -> usize {
@@ -83,15 +84,6 @@ impl EdgeList {
     #[allow(dead_code)]
     pub fn max_neighbors(&self) -> usize {
         self.max_neighbors
-    }
-
-    pub fn compute_max_degree(&self) -> usize {
-        self.neighbors().fold(0, |acc, neighs| usize::max(acc, neighs.len()))
-    }
-
-    pub fn compute_min_degree(&self) -> usize {
-        self.neighbors()
-            .fold(usize::MAX, |acc, neighs| usize::min(acc, neighs.len()))
     }
 
     pub fn new(max_neighbors: usize, length: usize) -> Self {

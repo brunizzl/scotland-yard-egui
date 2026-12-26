@@ -691,7 +691,7 @@ pub struct Info {
     max_cop_dist: Vec<isize>,
     /// the distance of each vertex to the current robber position, except cop vertices must be avoided.
     robber_dist_avoid_cops: Vec<isize>,
-    /// outside hull interieur == -min_cop_dist, then expanded into interieur via [`EdgeList::calc_distances_to`]
+    /// outside hull interieur == -min_cop_dist, then expanded into interieur via [`Edges::calc_distances_to`]
     /// the robber can escape lazy cops on a continuous hull, if cop_advantage on robber's position is <= -2
     /// as a cop's position has value 0 and a cops neighbors value >= -1.
     /// as it turns out, values <= -2 are found at exactly those vertices,

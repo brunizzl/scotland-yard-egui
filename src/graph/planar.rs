@@ -8,7 +8,7 @@ use crate::geo::{Pos3, Vec3, vec3};
 
 pub struct Embedding2D {
     positions: Vec<Pos2>,
-    edges: EdgeList,
+    edges: Edges,
 }
 
 impl Default for Embedding2D {
@@ -18,7 +18,7 @@ impl Default for Embedding2D {
 }
 
 impl Embedding2D {
-    pub fn into_parts(self) -> (Vec<Pos2>, EdgeList) {
+    pub fn into_parts(self) -> (Vec<Pos2>, Edges) {
         (self.positions, self.edges)
     }
 
@@ -30,7 +30,7 @@ impl Embedding2D {
     pub fn empty() -> Self {
         Embedding2D {
             positions: Vec::new(),
-            edges: EdgeList::empty(),
+            edges: Edges::new(),
         }
     }
 
@@ -38,7 +38,7 @@ impl Embedding2D {
     pub fn add_vertex(&mut self, pos: Pos2) -> usize {
         let new_index = self.nr_vertices();
         self.positions.push(pos);
-        self.edges.add_vertex();
+        self.edges.add_isolated_vertex(6);
         new_index
     }
 
@@ -63,11 +63,12 @@ impl Embedding2D {
     }
 
     fn sort_neigbors(&mut self) {
-        for (v1, neighs) in self.edges.neighbors_mut().enumerate() {
+        for v1 in 0..self.nr_vertices() {
+            let neighs = self.edges.raw_neighbors_mut_of(v1);
             let p1 = self.positions[v1];
 
-            let angle = |&i2: &Index| {
-                let v2 = i2.get().unwrap();
+            let angle = |&i2: &crate::graph::edges::Vertex| {
+                let v2 = i2.get();
                 let p2 = self.positions[v2];
                 (p2 - p1).angle()
             };
@@ -453,7 +454,6 @@ pub fn random_triangulated(radius: usize, nr_refine_steps: usize, seed: u32) -> 
         let without_wheel = &tri.graph.positions[(circumference + 1)..];
         tri = Triangualtion::new_from_positions(without_wheel, circumference);
     }
-    tri.graph.edges.maybe_shrink_capacity(0);
     tri.graph.sort_neigbors();
     tri.graph
 }
@@ -463,7 +463,7 @@ pub fn random_triangulated(radius: usize, nr_refine_steps: usize, seed: u32) -> 
 /// (see https://en.wikipedia.org/wiki/Stereographic_projection) with the `north_pole` mapped to infinity.
 fn project_stereographic_from_3d(
     positions_3d: &[Pos3],
-    edges: EdgeList,
+    edges: Edges,
     north_pole: Vec3,
 ) -> Embedding2D {
     let (unrotated_phi, unrotated_tau) = vec3(0.0, 0.0, 1.0).angle();

@@ -9,10 +9,8 @@ use super::geo;
 /// close to the maximum graph degree. even a single outliar
 /// with larger degree will greatly diminish the efficiency of this approach.
 pub mod edgelist;
-pub use edgelist::*;
 
 pub mod edges;
-#[allow(unused_imports)]
 pub use edges::Edges;
 
 /// 2D embeddings of planar graphs
@@ -86,7 +84,7 @@ pub trait GraphView {
     }
 
     /// sum of all neighbor sizes
-    fn compute_nr_directed_edges(&self) -> usize {
+    fn count_directed_edges(&self) -> usize {
         self.degrees().sum()
     }
 

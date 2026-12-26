@@ -119,7 +119,7 @@ impl CopsHull {
     fn update_inside(
         &mut self,
         cops: &[Character],
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
         vertices_outside_hull: &[usize],
     ) {
@@ -175,7 +175,7 @@ impl CopsHull {
     fn find_boundary(
         &mut self,
         cops: &[Character],
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
         min_cop_dist: &[isize],
     ) {
@@ -435,7 +435,7 @@ impl CopsHull {
         }
     }
 
-    fn compute_dist_to_hull(&mut self, edges: &EdgeList, queue: &mut VecDeque<usize>) {
+    fn compute_dist_to_hull(&mut self, edges: &Edges, queue: &mut VecDeque<usize>) {
         assert_eq!(edges.nr_vertices(), self.hull.len());
         debug_assert!(self.hull.iter().copied().all(InHull::finished_construction));
 
@@ -455,7 +455,7 @@ impl CopsHull {
     pub fn update(
         &mut self,
         cops: &[Character],
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
         vertices_outside_hull: &[usize],
         min_cop_dist: &[isize],
@@ -488,7 +488,7 @@ impl CopPairHull {
     fn compute_hull(
         &mut self,
         [cop_1, cop_2]: [&Character; 2],
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
     ) {
         self.hull.resize(edges.nr_vertices(), InHull::No);
@@ -516,7 +516,7 @@ impl CopPairHull {
         self.all_vertices = all_entries;
     }
 
-    fn reset_hull(&mut self, cop_1: &Character, edges: &EdgeList, queue: &mut VecDeque<usize>) {
+    fn reset_hull(&mut self, cop_1: &Character, edges: &Edges, queue: &mut VecDeque<usize>) {
         debug_assert_eq!(self.hull.len(), edges.nr_vertices());
         debug_assert!(queue.is_empty());
 
@@ -536,7 +536,7 @@ fn retain_safe_inner_boundary(
     cop_dist: &[isize],
     boundary: &mut Vec<usize>,
     keep: &[Keep],
-    edges: &EdgeList,
+    edges: &Edges,
 ) {
     debug_assert_eq!(edges.nr_vertices(), cop_dist.len());
     debug_assert_eq!(edges.nr_vertices(), keep.len());

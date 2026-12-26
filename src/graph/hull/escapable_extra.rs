@@ -61,7 +61,7 @@ impl DilemmaNodes {
 
     fn mark_overlapping_dirs(
         &mut self,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
         cops_hull: &[InHull],
     ) -> std::ops::Range<usize> {
@@ -147,7 +147,7 @@ impl DilemmaNodes {
     fn mark_dilemma(
         &mut self,
         escape_directions: &EscapableDirections,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
         cops_hull: &[InHull],
         active_cops_coords: &[Coords],
@@ -364,7 +364,7 @@ impl DilemmaNodes {
 
     pub fn update<'a>(
         &mut self,
-        edges: &EdgeList,
+        edges: &Edges,
         hull: &[InHull],
         esc_dirs: &EscapableDirections,
         queue: &mut VecDeque<usize>,

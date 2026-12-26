@@ -11,13 +11,13 @@ pub struct ConvexHull {
     pub face_normals: Vec<Vec3>,
 
     /// indices of neighboring vertices
-    pub edges: EdgeList,
+    pub edges: Edges,
 
     /// indices of vertices surrounding face
     pub faces: BoolCSR,
 
     /// two faces are connected, iff they share a (primal) edge.
-    pub dual_edges: EdgeList,
+    pub dual_edges: Edges,
 }
 
 impl ConvexHull {
@@ -29,9 +29,9 @@ impl ConvexHull {
         Self {
             vertices: Vec::new(),
             face_normals: Vec::new(),
-            edges: EdgeList::empty(),
+            edges: Edges::new(),
             faces: BoolCSR::new(),
-            dual_edges: EdgeList::empty(),
+            dual_edges: Edges::new(),
         }
     }
 
@@ -48,7 +48,7 @@ impl ConvexHull {
         }
     }
 
-    fn discover_triangles(vertices: &[Pos3], edges: &EdgeList) -> (BoolCSR, Vec<Vec3>) {
+    fn discover_triangles(vertices: &[Pos3], edges: &Edges) -> (BoolCSR, Vec<Vec3>) {
         //enumerates each edge twice: once in each direction
         let mut unused_edges = edges.all_valid_edge_indices();
 
@@ -121,8 +121,8 @@ impl ConvexHull {
         (triangles, normals)
     }
 
-    pub fn discover_dual(faces: &BoolCSR) -> EdgeList {
-        let mut res = EdgeList::new(3, faces.nr_rows());
+    pub fn discover_dual(faces: &BoolCSR) -> Edges {
+        let mut res = Edges::new_independent_set(3, faces.nr_rows());
 
         // assumption: each vertex has degree > 2, e.g. no two edges lie on the
         // boundary of same two faces.
@@ -140,7 +140,7 @@ impl ConvexHull {
         res
     }
 
-    pub fn new_from_triangulation(vertex_positions: Vec<Pos3>, vertex_neighbors: EdgeList) -> Self {
+    pub fn new_from_triangulation(vertex_positions: Vec<Pos3>, vertex_neighbors: Edges) -> Self {
         let (faces, face_normals) = Self::discover_triangles(&vertex_positions, &vertex_neighbors);
 
         let dual_edges = Self::discover_dual(&faces);

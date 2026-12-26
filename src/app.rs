@@ -1,7 +1,7 @@
 use egui::{Button, Label, Painter, Pos2, Rect, Stroke, Ui, Vec2, pos2};
 
 use crate::geo::Pos3;
-use crate::graph::{EdgeList, SymGroup};
+use crate::graph::{Edges, SymGroup};
 
 use self::cam::Camera3D;
 
@@ -23,7 +23,7 @@ pub const NATIVE: bool = cfg!(not(target_arch = "wasm32"));
 pub struct DrawContext<'a> {
     pub map: &'a map::Map,
     pub cam: Camera3D,
-    pub edges: &'a EdgeList,
+    pub edges: &'a Edges,
     pub visible: &'a [bool],
     pub positions: &'a [Pos3],
     pub tolerance: f32,

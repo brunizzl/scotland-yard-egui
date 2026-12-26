@@ -33,7 +33,7 @@ impl<T: Automorphism> From<&T> for ExplicitAutomorphism {
 }
 
 impl ExplicitAutomorphism {
-    pub fn new(edges: &EdgeList, positions: &[Pos3], matrix: Matrix3x3) -> Self {
+    pub fn new(edges: &Edges, positions: &[Pos3], matrix: Matrix3x3) -> Self {
         let mut forward = vec![usize::MAX; edges.nr_vertices()];
         let mut backward = vec![usize::MAX; edges.nr_vertices()];
 
@@ -412,10 +412,10 @@ impl<S: SymmetryGroup> From<&S> for ExplicitClasses {
                 .iter()
                 .map(ExplicitAutomorphism::from)
                 .collect_vec();
-            vec.sort_by(|a, b| compare(a.forward(), b.forward()));
+            vec.sort_by(|a, b| compare_iters(a.forward(), b.forward()));
             // a symmetry group invariant is to have the identity as first element.
             // this is always the case after sorting, because the identity has smallest lexicografic order.
-            debug_assert!(compare(vec[0].forward(), 0..sym.nr_vertices()).is_eq());
+            debug_assert!(compare_iters(vec[0].forward(), 0..sym.nr_vertices()).is_eq());
             vec
         };
 
@@ -426,7 +426,7 @@ impl<S: SymmetryGroup> From<&S> for ExplicitClasses {
             let autos = sym.repr_automorphisms(v);
             to_representative.add_row(autos.into_iter().map(|auto| {
                 symmetry_transforms
-                    .binary_search_by(|a| compare(a.forward(), auto.forward()))
+                    .binary_search_by(|a| compare_iters(a.forward(), auto.forward()))
                     .unwrap()
             }));
         }
@@ -469,10 +469,10 @@ pub mod test {
                 let mut s_autos = s.repr_automorphisms(v).collect_vec();
                 let mut e_autos = e.repr_automorphisms(v).collect_vec();
                 assert_eq!(s_autos.len(), e_autos.len());
-                s_autos.sort_by(|a, b| compare(a.forward(), b.forward()));
-                e_autos.sort_by(|a, b| compare(a.forward(), b.forward()));
+                s_autos.sort_by(|a, b| compare_iters(a.forward(), b.forward()));
+                e_autos.sort_by(|a, b| compare_iters(a.forward(), b.forward()));
                 for (s_a, e_a) in izip!(s_autos, e_autos) {
-                    assert!(compare(s_a.forward(), e_a.forward()).is_eq());
+                    assert!(compare_iters(s_a.forward(), e_a.forward()).is_eq());
                 }
             }
         }

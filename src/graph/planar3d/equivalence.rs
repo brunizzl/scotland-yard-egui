@@ -207,7 +207,7 @@ impl SymGroup {
     }
 }
 
-pub fn compare<I, J>(f: I, g: J) -> std::cmp::Ordering
+pub fn compare_iters<I, J>(f: I, g: J) -> std::cmp::Ordering
 where
     I: ExactSizeIterator<Item = usize>,
     J: ExactSizeIterator<Item = usize>,
@@ -231,14 +231,16 @@ pub mod test {
         autos
             .iter()
             .tuple_windows()
-            .all(|(f, g)| compare(f.forward(), g.forward()).is_lt())
+            .all(|(f, g)| compare_iters(f.forward(), g.forward()).is_lt())
     }
 
     fn contains_forward(
         autos: &[impl Automorphism],
         f: impl ExactSizeIterator<Item = usize> + Clone,
     ) -> bool {
-        autos.binary_search_by(|a| compare(a.forward(), f.clone())).is_ok()
+        autos
+            .binary_search_by(|a| compare_iters(a.forward(), f.clone()))
+            .is_ok()
     }
 
     pub fn closed_under_inverse(autos: &[impl Automorphism]) {
@@ -283,9 +285,9 @@ pub mod test {
             let mut autos = Vec::from(autos.all_automorphisms());
             //identity is not required to be stored first for this to be a group, but still.
             let n = autos[0].nr_vertices();
-            assert!(compare(autos[0].forward(), 0..n).is_eq());
+            assert!(compare_iters(autos[0].forward(), 0..n).is_eq());
 
-            autos.sort_by(|f, g| compare(f.forward(), g.forward()));
+            autos.sort_by(|f, g| compare_iters(f.forward(), g.forward()));
             closed_under_inverse(&autos);
             closed_under_composition(&autos);
 
@@ -301,7 +303,7 @@ pub mod test {
     }
 
     fn automorphisms_respect_edges(graph: &planar3d::Embedding3D) {
-        fn test_impl<A: Automorphism>(autos: &[A], edges: &EdgeList) {
+        fn test_impl<A: Automorphism>(autos: &[A], edges: &Edges) {
             let mut mapped_neighs = Vec::new();
             let mut neighs_mapped = Vec::new();
             for auto in autos {

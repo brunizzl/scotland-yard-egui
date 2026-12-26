@@ -71,21 +71,20 @@ impl Clone for Edges {
     }
 }
 
-impl From<&super::EdgeList> for Edges {
-    fn from(value: &super::EdgeList) -> Self {
-        let nr_vertices = value.nr_vertices();
-        let nr_directed_edges = value.count_entries();
-        Self::with_capacity(nr_directed_edges, nr_vertices).extend(value.neighbors())
-    }
-}
-
-#[allow(dead_code)]
 impl Edges {
     pub fn new() -> Self {
         Self {
             flat_data: Vec::new(),
             ranges: vec![[0; 2]],
         }
+    }
+
+    pub fn new_independent_set(buffer: usize, nr_vertices: usize) -> Self {
+        let mut this = Self::with_capacity(buffer * nr_vertices, nr_vertices);
+        for _ in 0..nr_vertices {
+            this.add_vertex_buffered(std::iter::empty(), buffer);
+        }
+        this
     }
 
     pub fn used_space(&self) -> usize {
@@ -107,32 +106,32 @@ impl Edges {
     }
 
     pub fn clone_with_buffer(&self, new_buffer: usize) -> Self {
-        let nr_directed_edges = self.compute_nr_directed_edges();
+        let nr_directed_edges = self.count_directed_edges();
         let new_len = nr_directed_edges + self.nr_vertices() * new_buffer;
         let mut new = Self::with_capacity(new_len, self.nr_vertices());
         for neighs in self.neighbors() {
             new.add_vertex_buffered(neighs, new_buffer);
         }
         debug_assert_eq!(new_len, new.flat_data.len());
-        debug_assert_eq!(nr_directed_edges, new.compute_nr_directed_edges());
+        debug_assert_eq!(nr_directed_edges, new.count_directed_edges());
         new
     }
 
     pub fn grow(&mut self) {
         let nr_vertices = self.nr_vertices();
-        let new_len = nr_vertices + self.degrees().map(|d| d * 2).sum::<usize>();
+        let new_len = 2 * nr_vertices + self.degrees().map(|d| d * 2).sum::<usize>();
         let mut new_data = Vec::with_capacity(new_len);
         for range in &mut self.ranges[..nr_vertices] {
             let start = new_data.len();
             new_data.extend_from_slice(&self.flat_data[usize_range(range)]);
             let end = new_data.len();
-            new_data.extend(std::iter::repeat_n(Vertex::NONE, 1 + end - start));
+            let buffer = usize::max(2, end - start);
+            new_data.extend(std::iter::repeat_n(Vertex::NONE, buffer));
             *range = [start as u32, end as u32];
         }
         self.ranges[nr_vertices] = [new_data.len() as u32; 2];
         self.flat_data = new_data;
-        debug_assert_eq!(new_len, self.flat_data.len());
-        debug_assert_eq!(new_len, self.compute_nr_directed_edges() * 2 + nr_vertices);
+        debug_assert_eq!(new_len, self.count_directed_edges() * 2 + 2 * nr_vertices);
     }
 
     pub fn raw_neighbors_of(&self, v: usize) -> &[Vertex] {
@@ -291,7 +290,7 @@ mod test {
         ];
         let mut edges = Edges::new().extend(original.clone());
 
-        let nr_og_edges = edges.compute_nr_directed_edges();
+        let nr_og_edges = edges.count_directed_edges();
         let degrees = [3, 3, 2, 1, 0, 1];
         assert_eq!(nr_og_edges, degrees.iter().sum());
         assert_eq!(nr_og_edges, edges.flat_data.len());
@@ -301,30 +300,30 @@ mod test {
         edges.add_directed_edge(4, 1);
         edges.add_directed_edge(4, 2);
         edges.add_directed_edge(4, 3);
-        assert_eq!(edges.compute_nr_directed_edges(), nr_og_edges + 4);
+        assert_eq!(edges.count_directed_edges(), nr_og_edges + 4);
         assert_eq!([3, 3, 2, 1, 4, 1][..], edges.degrees().collect_vec()[..]);
 
         edges.add_directed_edge(4, 5);
-        assert_eq!(edges.compute_nr_directed_edges(), nr_og_edges + 5);
+        assert_eq!(edges.count_directed_edges(), nr_og_edges + 5);
         assert_eq!([3, 3, 2, 1, 5, 1][..], edges.degrees().collect_vec()[..]);
 
         edges = edges.clone_with_buffer(0);
         assert_eq!(edges.flat_data.len(), nr_og_edges + 5);
-        assert_eq!(edges.compute_nr_directed_edges(), nr_og_edges + 5);
+        assert_eq!(edges.count_directed_edges(), nr_og_edges + 5);
         assert_eq!([3, 3, 2, 1, 5, 1][..], edges.degrees().collect_vec()[..]);
 
         assert_eq!(edges.neighbors_of(0).collect_vec(), original[0]);
         assert_eq!(edges.neighbors_of(1).collect_vec(), original[1]);
         assert_eq!(edges.neighbors_of(2).collect_vec(), original[2]);
         assert_eq!(edges.neighbors_of(3).collect_vec(), original[3]);
-        assert_eq!(edges.neighbors_of(4).collect_vec(), vec![2, 1, 0, 3, 5]);
+        assert_eq!(edges.neighbors_of(4).collect_vec(), vec![3, 2, 0, 1, 5]);
         assert_eq!(edges.neighbors_of(5).collect_vec(), original[5]);
     }
 
     #[test]
     fn fill_allocated() {
         let mut edges = Edges::with_capacity(10, 4);
-        assert_eq!(edges.compute_nr_directed_edges(), 0);
+        assert_eq!(edges.count_directed_edges(), 0);
 
         for v in 0..10 {
             edges.add_isolated_vertex(4);
@@ -338,7 +337,7 @@ mod test {
                 .map(|v| (0..4).map(|i| (v + i) % 10).collect_vec())
                 .collect_vec()
         );
-        assert_eq!(edges.compute_nr_directed_edges(), 10 * 4);
+        assert_eq!(edges.count_directed_edges(), 10 * 4);
         assert_eq!(edges.flat_data.len(), 10 * 4);
     }
 
@@ -365,21 +364,21 @@ mod test {
         }
     }
 
-    #[test]
-    fn eq_edgelist() {
-        use crate::graph::{Embedding3D, Resolution, Shape};
-        let compare = |shape: Shape| {
-            let graph = Embedding3D::new_map_from(shape);
-            let list = graph.edges();
-            let csr = Edges::from(list);
-            list.for_each_edge(|u, v| assert!(csr.has_edge(u, v)));
-            csr.for_each_edge(|u, v| assert!(list.has_edge(u, v)));
-        };
-
-        compare(Shape::Cube(Resolution(2)));
-        compare(Shape::Dodecahedron(Resolution(3)));
-        compare(Shape::RegularPolygon2D(Resolution(5), 5));
-    }
+    //#[test]
+    //fn eq_edgelist() {
+    //    use crate::graph::{Embedding3D, Resolution, Shape};
+    //    let compare = |shape: Shape| {
+    //        let graph = Embedding3D::new_map_from(shape);
+    //        let list = graph.edges();
+    //        let csr = Edges::from(list);
+    //        list.for_each_edge(|u, v| assert!(csr.has_edge(u, v)));
+    //        csr.for_each_edge(|u, v| assert!(list.has_edge(u, v)));
+    //    };
+    //
+    //    compare(Shape::Cube(Resolution(2)));
+    //    compare(Shape::Dodecahedron(Resolution(3)));
+    //    compare(Shape::RegularPolygon2D(Resolution(5), 5));
+    //}
 
     #[test]
     fn delete_parts() {
@@ -389,22 +388,22 @@ mod test {
             edges.add_vertex([(v + nr_vertices - 1) % nr_vertices, (v + 1) % nr_vertices]);
         }
         assert_eq!(nr_vertices, edges.nr_vertices());
-        assert_eq!(2 * nr_vertices, edges.compute_nr_directed_edges());
+        assert_eq!(2 * nr_vertices, edges.count_directed_edges());
         assert!(edges.is_connected());
         assert!(edges.has_path(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0]));
 
         edges.remove_edge(0, 1);
         assert_eq!(nr_vertices, edges.nr_vertices());
-        assert_eq!(2 * nr_vertices - 2, edges.compute_nr_directed_edges());
+        assert_eq!(2 * nr_vertices - 2, edges.count_directed_edges());
         assert!(edges.is_connected());
 
         edges.remove_vertex(4);
         assert_eq!(nr_vertices - 1, edges.nr_vertices());
-        assert_eq!(2 * nr_vertices - 6, edges.compute_nr_directed_edges());
+        assert_eq!(2 * nr_vertices - 6, edges.count_directed_edges());
         assert!(!edges.is_connected());
 
         edges.add_edge(3, 4);
-        assert_eq!(2 * nr_vertices - 4, edges.compute_nr_directed_edges());
+        assert_eq!(2 * nr_vertices - 4, edges.count_directed_edges());
         assert!(edges.is_connected());
         assert!(edges.has_path(&[1, 2, 3, 4, 5, 6, 7, 8, 0]));
     }

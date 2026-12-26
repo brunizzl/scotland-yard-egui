@@ -27,22 +27,20 @@ fn is_small(x: f32) -> bool {
 
 /// connects the closest vertices to have edges,
 /// assumes all connected vertices to have same respective distances.
-fn edges_from_uniform_positions(vertex_positions: &[Pos3]) -> EdgeList {
-    debug_assert!(vertex_positions.len() >= 4); //can't make a hull of 3 points in 3d
+fn edges_from_uniform_positions(positions: &[Pos3]) -> Edges {
+    debug_assert!(positions.len() >= 4); //can't make a hull of 3 points in 3d
 
     let neighbor_vertex_dist = {
-        let v1 = vertex_positions[0];
-        vertex_positions[1..]
-            .iter()
-            .fold(f32::MAX, |acc, &v| f32::min((v - v1).length(), acc))
+        let dist_v0 = |&v: &Pos3| (v - positions[0]).length();
+        positions[1..].iter().map(dist_v0).fold(f32::MAX, f32::min)
     };
-    let related = vertex_positions.iter().map(|&p1| {
-        vertex_positions.iter().enumerate().filter_map(move |(i, &p2)| {
+    let related = positions.iter().map(|&p1| {
+        positions.iter().enumerate().filter_map(move |(i, &p2)| {
             is_small((p1 - p2).length() - neighbor_vertex_dist).then_some(i)
         })
     });
-    let max_neighbors = related.clone().fold(0, |acc, neighs| acc.max(neighs.count()));
-    EdgeList::from_iter(related, max_neighbors * vertex_positions.len())
+    let nr_edges = related.clone().map(|neighs| neighs.count()).sum();
+    Edges::from_iter(related, nr_edges)
 }
 
 fn normalize_positions(positions: &mut [Pos3]) {
@@ -53,12 +51,13 @@ fn normalize_positions(positions: &mut [Pos3]) {
     }
 }
 
-fn sort_neigbors(edges: &mut EdgeList, positions: &[Pos3]) {
-    for (v1, neighs) in edges.neighbors_mut().enumerate() {
+fn sort_neigbors(edges: &mut Edges, positions: &[Pos3]) {
+    for v1 in 0..edges.nr_vertices() {
+        let neighs = edges.raw_neighbors_mut_of(v1);
         let p1 = positions[v1];
 
-        let diff = |&i2: &Index| {
-            let v2 = i2.get().unwrap();
+        let diff = |&i2: &crate::graph::edges::Vertex| {
+            let v2 = i2.get();
             let p2 = positions[v2];
             p2 - p1
         };
@@ -107,7 +106,7 @@ pub struct Embedding3D {
     /// position of each vertex
     vertices: Vec<Pos3>,
     /// neighbors of each vertex
-    edges: EdgeList,
+    edges: Edges,
 
     sym_group: SymGroup,
 }
@@ -125,11 +124,11 @@ impl Embedding3D {
         &mut self.shape
     }
 
-    pub fn edges(&self) -> &EdgeList {
+    pub fn edges(&self) -> &Edges {
         &self.edges
     }
 
-    pub fn into_parts(self) -> (EdgeList, SymGroup) {
+    pub fn into_parts(self) -> (Edges, SymGroup) {
         (self.edges, self.sym_group)
     }
 
@@ -150,7 +149,7 @@ impl Embedding3D {
     fn add_vertex(&mut self, pos: Pos3) -> usize {
         let new_index = self.nr_vertices();
         self.vertices.push(pos);
-        self.edges.add_vertex();
+        self.edges.add_isolated_vertex(6);
         new_index
     }
 
@@ -161,7 +160,7 @@ impl Embedding3D {
         shape: Shape,
     ) -> Self {
         let mut vertices = surface.vertices.clone();
-        let mut edges = EdgeList::new(6, vertices.len());
+        let mut edges = Edges::new_independent_set(6, vertices.len());
         let mut edge_dividing_vertices =
             vec![BidirectionalRange::uninitialized(); surface.edges.used_space()];
         let mut inner_vertices = Vec::new();
@@ -175,7 +174,7 @@ impl Embedding3D {
             let fst_inner_edge_vertex = vertices.len();
             for steps in 1..=divisions {
                 let p = p1 + (steps as f32) * dir;
-                let v = edges.add_vertex();
+                let v = edges.add_isolated_vertex(6);
                 debug_assert_eq!(v, vertices.len());
                 vertices.push(p);
             }
@@ -216,7 +215,7 @@ impl Embedding3D {
                     let nr_inner_nodes = level - 1;
                     for node in 1..=nr_inner_nodes {
                         let node_pos = level_start_pos + (node as f32) * dir_2_3;
-                        let node_index = edges.add_vertex();
+                        let node_index = edges.add_isolated_vertex(6);
                         debug_assert_eq!(node_index, vertices.len());
                         vertices.push(node_pos);
                         this_levels_nodes.push(node_index);
@@ -291,7 +290,7 @@ impl Embedding3D {
     /// face_info stores circumference in .0 and weather to make the inner vertices of given face type visible in .1
     fn embed_archimedian_solid(
         mut vertices: Vec<Pos3>,
-        mut edges: EdgeList,
+        mut edges: Edges,
         face_info: &[(usize, bool)],
         shape: Shape,
     ) -> (Self, Vec<Vec<usize>>) {
@@ -306,7 +305,7 @@ impl Embedding3D {
             edges: edges.clone(),
             face_normals: Vec::new(),
             faces: BoolCSR::new(),
-            dual_edges: EdgeList::empty(), //caution: needs to be set to correct values at end
+            dual_edges: Edges::new(), //caution: needs to be set to correct values at end
         };
         for &(circumference, _) in face_info {
             debug_assert!(circumference > 2);
@@ -363,9 +362,9 @@ impl Embedding3D {
                 if triangulate {
                     let center = Pos3::average(face.iter().map(|&v| hull.vertices[v]));
                     vertices.push(center);
-                    edges.add_vertex();
+                    edges.add_isolated_vertex(6);
                     hull.vertices.push(center);
-                    let center_v = hull.edges.add_vertex();
+                    let center_v = hull.edges.add_isolated_vertex(6);
                     for (v1, v2) in face.iter().copied().circular_tuple_windows() {
                         debug_assert!(edges.neighbors_of(v1).contains(&v2));
                         hull.edges.add_edge(v1, center_v);
@@ -544,7 +543,7 @@ impl Embedding3D {
         let vertices = Self::football_vertices();
         let edges = edges_from_uniform_positions(&vertices);
         debug_assert_eq!(vertices.len(), 60);
-        debug_assert_eq!(edges.count_entries(), 180);
+        debug_assert_eq!(edges.count_directed_edges(), 180);
 
         let face_info = [(6, show_hex_mid), (5, false)];
         let shape = if show_hex_mid {
@@ -655,7 +654,7 @@ impl Embedding3D {
             let start = res.nr_vertices();
             for ia in 1..=nr_divs {
                 for ib in 1..=nr_divs {
-                    res.edges.add_vertex();
+                    res.edges.add_isolated_vertex(4);
                     res.vertices.push(corner + (ia as f32) * dir_a + (ib as f32) * dir_b);
                 }
             }
@@ -717,7 +716,7 @@ impl Embedding3D {
         }
 
         let nr_vertices = vertices.len();
-        let mut edges = EdgeList::new(6, nr_vertices);
+        let mut edges = Edges::new_independent_set(6, nr_vertices);
         for (&coords, &v1) in &vertex_indices {
             for neigh in t.neighbors_of(coords) {
                 let &v2 = vertex_indices.get(&neigh).unwrap();
@@ -756,7 +755,7 @@ impl Embedding3D {
         assert!(len >= 2);
         let nr_vertices = len * len;
         let mut vertices = Vec::with_capacity(nr_vertices);
-        let mut edges = EdgeList::new(6, nr_vertices);
+        let mut edges = Edges::new_independent_set(6, nr_vertices);
         let this = grid::GridGraph::new(len, grid::Norm::Hex, wrap.0);
 
         let scale = 1.0 / (len as f32 + 1.0);
@@ -802,7 +801,7 @@ impl Embedding3D {
         assert!(len >= 2);
         let nr_vertices = len * len;
         let mut vertices = Vec::with_capacity(nr_vertices);
-        let mut edges = EdgeList::new(6, nr_vertices);
+        let mut edges = Edges::new_independent_set(6, nr_vertices);
         let this = grid::GridGraph::new(len, grid::Norm::Quad, wrap.0);
 
         let scale = 1.0 / (len as f32 + 1.0);
@@ -851,7 +850,7 @@ impl Embedding3D {
             center.chain(corners)
         });
 
-        let mut surface_edges = EdgeList::new(sides, sides + 1);
+        let mut surface_edges = Edges::new_independent_set(sides, sides + 1);
         for (v1, v2) in (1..(sides + 1)).circular_tuple_windows() {
             surface_edges.add_edge(0, v1);
             surface_edges.add_edge(v1, v2);
@@ -905,7 +904,7 @@ impl Embedding3D {
         let nr_subdivs = visibility.saturating_sub(1);
 
         let og_nr_vertices = self.nr_vertices();
-        let og_nr_edges = self.edges.count_entries() / 2;
+        let og_nr_edges = self.edges.count_directed_edges() / 2;
 
         // (assuming visibility == 1), the fuse has twice the length of the original nr of vertices,
         // as the expected clearing route alternates between original vertices and edge_vertices.
@@ -1685,7 +1684,7 @@ impl Default for Embedding3D {
 }
 
 fn find_rest_of_circle(
-    edges: &EdgeList,
+    edges: &Edges,
     path: &mut Vec<usize>,
     circles: &mut Vec<Vec<usize>>,
     nr_left: usize,
@@ -1715,7 +1714,7 @@ fn find_rest_of_circle(
     }
 }
 
-fn find_all_circles_at(edges: &EdgeList, start: usize, circumference: usize) -> Vec<Vec<usize>> {
+fn find_all_circles_at(edges: &Edges, start: usize, circumference: usize) -> Vec<Vec<usize>> {
     if circumference < 3 {
         return Vec::new();
     }
@@ -1728,7 +1727,7 @@ fn find_all_circles_at(edges: &EdgeList, start: usize, circumference: usize) -> 
     res
 }
 
-fn find_all_circles(edges: &EdgeList, circumference: usize) -> BTreeSet<Vec<usize>> {
+fn find_all_circles(edges: &Edges, circumference: usize) -> BTreeSet<Vec<usize>> {
     let mut res = BTreeSet::new();
     for v in 0..edges.nr_vertices() {
         let new_circles = find_all_circles_at(edges, v, circumference);

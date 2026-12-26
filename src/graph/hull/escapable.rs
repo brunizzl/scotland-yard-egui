@@ -5,7 +5,7 @@ use super::*;
 fn find_unordered_boundary(
     boundary: &mut Vec<usize>,
     hull: &[InHull],
-    edges: &EdgeList,
+    edges: &Edges,
     all_elements: &[usize],
 ) {
     debug_assert!(boundary.is_empty());
@@ -154,7 +154,7 @@ impl EscapableNodes {
     fn calc_small_dists(
         &mut self,
         mut select: impl FnMut(usize) -> bool,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
         max_dist: isize,
         last_owner: Option<usize>,
@@ -202,7 +202,7 @@ impl EscapableNodes {
         &mut self,
         owner: usize,
         marker: u32,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
     ) {
         debug_assert!(owner != 0);
@@ -237,7 +237,7 @@ impl EscapableNodes {
         _shape: &Shape,
         cops: &[Character],
         hull_data: &CopsHull,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
     ) {
         self.keep_escapable.clear();
@@ -442,7 +442,7 @@ impl EscapableNodes {
             }
         }
 
-        //because of EdgeList::recolor_region_with reasons, we always included the vertices reset here as safe robber
+        //because of Edges::recolor_region_with reasons, we always included the vertices reset here as safe robber
         //positions. this is obv. wrong
         for cop in cops.iter().filter(|c| c.is_active()) {
             self.escapable[cop.vertex()] = 0;
@@ -464,7 +464,7 @@ impl EscapableNodes {
         _shape: &Shape,
         cops: &[Character],
         hull_data: &CopsHull,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
     ) {
         // using keep_escapable here is kinda surprising, because well, there is nothing to keep at this stage.
@@ -556,7 +556,7 @@ impl EscapableNodes {
         shape: &Shape,
         cops: &[Character],
         hull_data: &CopsHull,
-        edges: &EdgeList,
+        edges: &Edges,
         queue: &mut VecDeque<usize>,
     ) {
         let nr_vertices = edges.nr_vertices();

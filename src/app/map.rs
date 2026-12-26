@@ -43,7 +43,7 @@ impl Map {
         eframe::set_value(storage, storage_keys::SHAPE, self.shape());
     }
 
-    pub fn edges(&self) -> &EdgeList {
+    pub fn edges(&self) -> &Edges {
         self.data.edges()
     }
 
