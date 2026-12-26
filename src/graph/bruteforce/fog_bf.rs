@@ -8,7 +8,7 @@ use std::collections::{BinaryHeap, TryReserveError, VecDeque};
 use itertools::{Itertools, izip};
 use serde::{Deserialize, Serialize};
 
-use crate::graph::EdgeList;
+use crate::graph::Graph;
 
 use super::RawCops as RawCleaners;
 use super::fog_util::*;
@@ -169,7 +169,7 @@ fn compute_fog_strategy_impl<R: CopRules, Q: Queue<QueueEntry> + Default>(
     rules: R,
     params: FogParams,
     nr_cleaners: usize,
-    edges: EdgeList,
+    edges: impl Graph,
     manager: &thread_manager::LocalManager,
 ) -> Result<FogSolution, String> {
     // if the queue keeps the order we inserted entries in,
@@ -353,7 +353,7 @@ pub fn compute_fog_strategy<R: CopRules>(
     rules: R,
     params: FogParams,
     nr_cleaners: usize,
-    edges: EdgeList,
+    edges: impl Graph,
     manager: &thread_manager::LocalManager,
 ) -> Result<FogSolution, String> {
     if params.best_solution {
@@ -369,7 +369,7 @@ pub fn compute_fog_strategy<R: CopRules>(
 fn verify_sequence<R: CopRules>(
     rules: &R,
     sol: &FogSolution,
-    edges: &EdgeList,
+    edges: &impl Graph,
 ) -> Result<(), String> {
     if !sol.is_cleanable() {
         return Err("strategy doesn't exist".to_string());
@@ -421,10 +421,13 @@ fn verify_sequence<R: CopRules>(
 
 #[cfg(test)]
 mod test {
+    use crate::graph::Edges;
+    use crate::graph::MutGraph;
+
     use super::*;
 
     fn compute_best(
-        edges: EdgeList,
+        edges: impl Graph,
         vis: usize,
         speed: isize,
         nr_cleaners: usize,
@@ -440,7 +443,11 @@ mod test {
         Ok(best)
     }
 
-    fn general_cleaning_number(edges: EdgeList, vis: usize, speed: isize) -> Result<usize, String> {
+    fn general_cleaning_number(
+        edges: impl Graph,
+        vis: usize,
+        speed: isize,
+    ) -> Result<usize, String> {
         for nr_cleaners in 1.. {
             if compute_best(edges.clone(), vis, speed, nr_cleaners)?.is_cleanable() {
                 return Ok(nr_cleaners);
@@ -451,15 +458,17 @@ mod test {
 
     #[test]
     fn test_cleaning_numbers() {
-        let circle = |n: usize| -> EdgeList {
+        let circle = |n: usize| -> Edges {
             let edges = (0..n).map(|v| [(v + n - 1) % n, (v + n + 1) % n].into_iter());
-            EdgeList::from_iter(edges, 2)
+            Edges::from_iter(edges, 2 * n)
         };
-        let complete = |n: usize| -> EdgeList {
+        let complete = |n: usize| -> Edges {
             let edges = (0..n).map(|v| (0..v).chain((v + 1)..n));
-            EdgeList::from_iter(edges, n - 1)
+            Edges::from_iter(edges, 2 * n)
         };
-        let cleaning_number = |edges, vis| general_cleaning_number(edges, vis, 1);
+        fn cleaning_number(edges: impl Graph, vis: usize) -> Result<usize, String> {
+            general_cleaning_number(edges, vis, 1)
+        }
 
         assert_eq!(cleaning_number(circle(5), 0), Ok(2));
         assert_eq!(cleaning_number(circle(5), 1), Ok(2));
@@ -473,10 +482,10 @@ mod test {
         assert_eq!(cleaning_number(complete(10), 1), Ok(1));
 
         // example was found by alexander. this exposed a (now fixed) bug
-        let complete_with_rings = |n: usize| -> EdgeList {
+        let complete_with_rings = |n: usize| -> Edges {
             let mut edges = complete(n);
-            let ring_a = (0..(n + 1)).map(|_| edges.add_vertex()).collect_vec();
-            let ring_b = (0..(n + 1)).map(|_| edges.add_vertex()).collect_vec();
+            let ring_a = (0..(n + 1)).map(|_| edges.add_isolated_vertex(3)).collect_vec();
+            let ring_b = (0..(n + 1)).map(|_| edges.add_isolated_vertex(3)).collect_vec();
             for ring in [&ring_a, &ring_b] {
                 edges.add_path_edges(ring.iter().copied().chain(Some(ring[0])));
             }

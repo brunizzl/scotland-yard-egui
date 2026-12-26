@@ -5,7 +5,7 @@ use itertools::{Itertools, izip};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
-use super::*;
+use super::{GraphView, SymGroup, SymmetryGroup};
 
 pub mod thread_manager;
 
@@ -194,8 +194,8 @@ impl CopStates {
     }
 
     /// constructs self if enough memory is available
-    pub fn new<S: SymmetryGroup>(
-        edges: &EdgeList,
+    pub fn new<G: GraphView, S: SymmetryGroup>(
+        edges: &G,
         sym: &S,
         nr_cops: usize,
         manager: &thread_manager::LocalManager,
@@ -464,9 +464,9 @@ impl ComputeBestRobberMove {
     }
 
     /// find next step in the full best move
-    pub fn next_step(
+    pub fn next_step<G: GraphView>(
         strat: CopStrategyRef<'_>,
-        edges: &EdgeList,
+        edges: &G,
         cops: RawCops,
         robber_v: usize,
         current_bank: Option<usize>,
@@ -490,10 +490,10 @@ impl ComputeBestRobberMove {
 
     /// returns a best vertex to move to as `.0`
     /// and how much longer the robber can live if that move is chosen as `.1`
-    pub fn compute(
+    pub fn compute<G: GraphView>(
         &mut self,
         strat: CopStrategyRef<'_>,
-        edges: &EdgeList,
+        edges: &G,
         cops: RawCops,
         robber_v: usize,
         current_bank: Option<usize>,

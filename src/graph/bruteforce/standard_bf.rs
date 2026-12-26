@@ -1,6 +1,9 @@
 //! this file implements the bruteforce algorithms for the "usual" game.
 //! this means the rules have freedom to decide how the police can move,
 //! but the robber is allowed to move either 0 or 1 steps per round.
+
+use crate::graph::{Automorphism, ExplicitAutomorphism, ExplicitClasses, Graph, SymmetryGroup};
+
 use super::*;
 
 #[derive(Serialize, Deserialize)]
@@ -69,16 +72,17 @@ pub enum Outcome {
 ///
 /// the whole thing is somewhat more complicated by the fact, that neighboring cop states `c` and `c'` may not both be stored in the same
 /// rotation. therefore one needs to constantly rotate between the two.
-pub fn compute_safe_robber_positions<S, R>(
+pub fn compute_safe_robber_positions<R, G, S>(
     rules: R,
     nr_cops: usize,
-    edges: EdgeList,
+    edges: G,
     sym: S,
     manager: &thread_manager::LocalManager,
 ) -> Result<Outcome, String>
 where
-    S: SymmetryGroup + Serialize,
     R: CopRules,
+    G: Graph,
+    S: SymmetryGroup + Serialize,
 {
     if nr_cops == 0 {
         return Err("at least one cop must be on the graph.".to_owned());
@@ -102,7 +106,7 @@ where
         return Err("not enoug RAM (initial queue too long)".to_owned());
     };
 
-    let max_degree_less_than_nr_cops = edges.max_degree() < nr_cops;
+    let max_degree_less_than_nr_cops = edges.compute_max_degree() < nr_cops;
 
     for (i, index) in izip!(0.., cop_states.all_positions()) {
         if i % 4096 == 0 {
@@ -279,7 +283,7 @@ where
 pub fn verify_continuity_robber(
     rules: impl CopRules,
     data: &RobberWinData,
-    edges: &EdgeList,
+    edges: &impl Graph,
     manager: &thread_manager::LocalManager,
 ) -> Result<(), String> {
     // logging things
@@ -488,16 +492,17 @@ impl CopStrategy {
     }
 }
 
-pub fn compute_cop_strategy<S, R>(
+pub fn compute_cop_strategy<R, G, S>(
     rules: R,
     nr_cops: usize,
-    edges: EdgeList,
+    edges: G,
     sym: S,
     manager: &thread_manager::LocalManager,
 ) -> Result<CopStrategy, String>
 where
-    S: SymmetryGroup + Serialize,
     R: CopRules,
+    G: Graph,
+    S: SymmetryGroup + Serialize,
 {
     if nr_cops == 0 {
         return Err("at least one cop must be on the graph.".to_owned());
@@ -630,7 +635,7 @@ where
 fn verify_continuity_cops(
     rules: impl CopRules,
     data: &CopStrategy,
-    edges: &EdgeList,
+    edges: &impl Graph,
     manager: &thread_manager::LocalManager,
 ) -> Result<(), String> {
     // logging things
@@ -704,7 +709,7 @@ fn verify_continuity_cops(
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::graph::{Embedding3D, Shape};
+    use crate::graph::{Embedding3D, Resolution, Shape};
 
     /// produces same result as [`cop_number`], but uses [`compute_cop_strategy`]
     /// instead of [`compute_safe_robber_positions`] to get there.

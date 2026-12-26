@@ -110,8 +110,8 @@ pub struct ExplicitClasses {
 impl ExplicitClasses {
     fn enumerate_platonic_symmetry_transforms(plat: &ConvexHull) -> Vec<Matrix3x3> {
         //indicator for platonic, not guarantee
-        let degree = plat.edges.max_degree();
-        debug_assert_eq!(degree, plat.edges.min_degree());
+        let degree = plat.edges.compute_max_degree();
+        debug_assert_eq!(degree, plat.edges.compute_min_degree());
         debug_assert!(Pos3::average(plat.vertices.iter().copied()).to_vec3().length() < 1e-4);
 
         let reflect = {
@@ -205,8 +205,8 @@ impl ExplicitClasses {
 
     pub fn new_for_subdivided_platonic(graph: &Embedding3D, divisions: usize) -> Option<Self> {
         //indicator that passed in graph actually is a subdivision of a platonic (just nessecairy cond, not sufficient though)
-        let degree = graph.surface.edges.max_degree();
-        if degree != graph.surface.edges.min_degree() {
+        let degree = graph.surface.edges.compute_max_degree();
+        if degree != graph.surface.edges.compute_min_degree() {
             return None;
         }
 

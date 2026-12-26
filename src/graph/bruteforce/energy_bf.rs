@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::graph::*;
+
 use super::*;
 
 /// to the outside we handle energy as a ratio, where one unit is used up when the robber walks one edge.
@@ -148,17 +150,18 @@ impl EnergyRobberStrat {
 /// we keep this implementation around to verify the improved version.
 /// also: the the police strategy is found in the same manner.
 #[cfg(test)]
-fn compute_robber_energy_strat_naive<R, S>(
+fn compute_robber_energy_strat_naive<R, G, S>(
     rules: R,
     params: EnergyParams,
     nr_cops: usize,
-    edges: EdgeList,
+    edges: G,
     sym: S,
     manager: &thread_manager::LocalManager,
 ) -> Result<EnergyRobberStrat, String>
 where
-    S: SymmetryGroup + Serialize,
     R: CopRules,
+    G: Graph,
+    S: SymmetryGroup + Serialize,
 {
     // turns out the fog spreading logic is the same as the robber-can-walk-many-edges-at-once logic. who would have thought?
     use super::fog_util as fog;
@@ -232,7 +235,7 @@ where
 
     // as in the fog case, given some set of safe robber positions (or fog),
     // this can compute all positions reached in at most the given number of steps.
-    let visible = EdgeList::from_iter((0..nr_map_vertices).map(std::iter::once), 1);
+    let visible = G::from_iter((0..nr_map_vertices).map(std::iter::once), nr_map_vertices);
     let mut robber_step_computation = fog::FogStepComputation::new(&edges, &visible, 1);
 
     // same role as in the standard bruteforce algorithm, except a copy for each possible bank level exists.
@@ -377,17 +380,18 @@ where
 }
 
 /// all arguments also taken by [`super::compute_safe_robber_positions`] do the same as they do there.
-pub fn compute_robber_energy_strat<R, S>(
+pub fn compute_robber_energy_strat<R, G, S>(
     rules: R,
     params: EnergyParams,
     nr_cops: usize,
-    edges: EdgeList,
+    edges: G,
     sym: S,
     manager: &thread_manager::LocalManager,
 ) -> Result<EnergyRobberStrat, String>
 where
-    S: SymmetryGroup + Serialize,
     R: CopRules,
+    G: Graph,
+    S: SymmetryGroup + Serialize,
 {
     let energy_per_step = params.energy_per_step as isize;
     let allowance = params.allowance as isize;
@@ -639,7 +643,7 @@ impl BatchedRobberMoves {
     /// option for a move the robber has starting from this vertex.
     fn compute_moves_to(
         &mut self,
-        edges: &EdgeList,
+        edges: &impl Graph,
         curr_cops: &RawCops,
         curr_times: &[UTime],
         max_robber_steps: usize,
@@ -764,7 +768,7 @@ impl SmearedTimes {
     /// to handle that mess, we have [`Self::robber_moves`].
     fn update(
         &mut self,
-        edges: &EdgeList,
+        edges: &impl Graph,
         cop_states: &CopStates,
         times_to_live: &[TimeToWin],
         curr_cops_index: CompactCopsIndex,
@@ -811,17 +815,18 @@ impl SmearedTimes {
     }
 }
 
-pub fn compute_cop_energy_strat<R, S>(
+pub fn compute_cop_energy_strat<R, G, S>(
     rules: R,
     params: EnergyParams,
     nr_cops: usize,
-    edges: EdgeList,
+    edges: G,
     sym: S,
     manager: &thread_manager::LocalManager,
 ) -> Result<EnergyCopStrat, String>
 where
-    S: SymmetryGroup + Serialize,
     R: CopRules,
+    G: Graph,
+    S: SymmetryGroup + Serialize,
 {
     let EnergyParams {
         energy_per_step,

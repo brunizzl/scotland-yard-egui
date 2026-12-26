@@ -2,7 +2,7 @@ use itertools::izip;
 
 use crate::app::cam::Camera3D;
 use crate::geo::Pos3;
-use crate::graph::{EdgeList, Embedding3D, Shape, Z_OFFSET_2D, shape};
+use crate::graph::{Embedding3D, GraphView, Shape, Z_OFFSET_2D, shape};
 
 use super::*;
 

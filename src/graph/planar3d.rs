@@ -42,7 +42,7 @@ fn edges_from_uniform_positions(vertex_positions: &[Pos3]) -> EdgeList {
         })
     });
     let max_neighbors = related.clone().fold(0, |acc, neighs| acc.max(neighs.count()));
-    EdgeList::from_iter(related, max_neighbors)
+    EdgeList::from_iter(related, max_neighbors * vertex_positions.len())
 }
 
 fn normalize_positions(positions: &mut [Pos3]) {

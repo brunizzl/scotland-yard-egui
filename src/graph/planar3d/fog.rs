@@ -3,7 +3,7 @@
 
 use itertools::izip;
 
-use crate::{app::character, graph::EdgeList};
+use crate::{app::character, graph::GraphView};
 
 pub struct GameSates {
     /// last entry is the present.
@@ -20,7 +20,7 @@ pub struct GameSates {
 
 /// returns for each vertex wether it currently lies outside the cleaners
 /// visibility (further than `range` from the closest cleaner, aka _is in the dark_) or not.
-fn dark_vertices(edges: &EdgeList, cleaners: &character::State, range: isize) -> Vec<bool> {
+fn dark_vertices<G: GraphView>(edges: &G, cleaners: &character::State, range: isize) -> Vec<bool> {
     let mut result = vec![true; edges.nr_vertices()];
     let mut visited = std::collections::HashSet::new();
     let mut queue = std::collections::VecDeque::new();
@@ -69,9 +69,9 @@ impl GameSates {
         self.history.clear();
     }
 
-    pub fn update(
+    pub fn update<G: GraphView>(
         &mut self,
-        edges: &EdgeList,
+        edges: &G,
         cleaners: &character::State,
         cleaning_range: isize,
         fog_speed: isize,

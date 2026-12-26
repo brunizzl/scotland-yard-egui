@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use bitvec::boxed::BitBox;
 use itertools::izip;
 
-use crate::graph::EdgeList;
+use crate::graph::{Graph, GraphView};
 
 /// this has the same size as just the [`bitvec::boxed::BitBox`] variant on it's own,
 /// because the pointer pointing to the `BitBox` storage is guaranteed to never be null.
@@ -38,7 +38,7 @@ impl Fog {
 
     /// returns fog state where all vertices not in visibility range of `cleaners` are foggy.
     /// `visible` maps each vertex to the set of all vertices visible from that vertex.
-    pub fn new_initial(cleaners: &[usize], visible: &EdgeList) -> Self {
+    pub fn new_initial<G: GraphView>(cleaners: &[usize], visible: &G) -> Self {
         let mut result = Self::new_filled(visible.nr_vertices());
         for &cleaner in cleaners {
             for vis in visible.neighbors_of(cleaner) {
@@ -139,7 +139,7 @@ impl Fog {
     /// assumes `self` to be the current fog state.
     /// computes the new fog state assuming cleaners moved from their current positions (unknown to us)
     /// to `new_positions`. parameter `visible` maps each vertex to the vertices vivible from there.
-    fn compute_step(&self, edges: &EdgeList, visible: &EdgeList, new_positions: &[usize]) -> Self {
+    fn compute_step<G: GraphView>(&self, edges: &G, visible: &G, new_positions: &[usize]) -> Self {
         let mut fog_after_step = self.clone();
         let mut out_of_reach = Fog::new_filled(edges.nr_vertices());
         for &cleaner in new_positions {
@@ -201,16 +201,16 @@ impl Fog {
 }
 
 /// convinience struct to have everything needed to perform a fog step computation.
-pub struct FogStepComputation<'a> {
-    pub edges: &'a EdgeList,
-    pub visible: &'a EdgeList,
+pub struct FogStepComputation<'a, G: GraphView> {
+    pub edges: &'a G,
+    pub visible: &'a G,
     pub fog_speed: isize,
     distances: Vec<isize>,
     queue: VecDeque<usize>,
 }
 
-impl<'a> FogStepComputation<'a> {
-    pub fn new(edges: &'a EdgeList, visible: &'a EdgeList, fog_speed: isize) -> Self {
+impl<'a, G: GraphView> FogStepComputation<'a, G> {
+    pub fn new(edges: &'a G, visible: &'a G, fog_speed: isize) -> Self {
         debug_assert_eq!(edges.nr_vertices(), visible.nr_vertices());
         let distances = vec![0isize; edges.nr_vertices()];
         let queue = VecDeque::new();
@@ -269,14 +269,13 @@ impl<'a> FogStepComputation<'a> {
 /// for a given vertex `v`, the returned "neighbors" of `v` are
 /// the vertices with distance `<= max_dist` in `edges`.
 /// note: this means `v` always "neighbors" itself.
-pub fn compute_near_vertices(edges: &EdgeList, max_dist: usize) -> EdgeList {
+pub fn compute_near_vertices<G: Graph>(edges: &G, max_dist: usize) -> G {
     let max_dist = max_dist.min(edges.nr_vertices());
     let visible_others = edges.pow(max_dist);
     let all_visible = izip!(0..edges.nr_vertices(), visible_others.neighbors())
         .map(|(v, vis)| std::iter::once(v).chain(vis));
 
-    let max_dregree = visible_others.max_degree() + 1;
-    EdgeList::from_iter(all_visible, max_dregree)
+    G::with_capacity(32, edges.nr_vertices()).extend(all_visible)
 }
 
 #[cfg(test)]

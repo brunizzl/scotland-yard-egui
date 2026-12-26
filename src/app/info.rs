@@ -9,7 +9,7 @@ use egui::{Checkbox, Color32, ComboBox, Label, Ui, Vec2};
 
 use crate::geo::Pos3;
 use crate::graph::{
-    self, Automorphism, EdgeList, Embedding3D, SymGroup, SymmetryGroup, bruteforce as bf,
+    self, Automorphism, Embedding3D, GraphView, SymGroup, SymmetryGroup, bruteforce as bf,
 };
 
 use super::{
@@ -906,7 +906,7 @@ impl Info {
         self.worker.police_strat_for(&game_type)
     }
 
-    fn update_min_cop_dist(&mut self, edges: &EdgeList) {
+    fn update_min_cop_dist(&mut self, edges: &impl GraphView) {
         let mut min_cop_dist = std::mem::take(&mut self.min_cop_dist);
         min_cop_dist.clear();
         min_cop_dist.resize(edges.nr_vertices(), isize::MAX);
@@ -924,7 +924,7 @@ impl Info {
         self.min_cop_dist = min_cop_dist;
     }
 
-    fn update_max_cop_dist(&mut self, edges: &EdgeList) {
+    fn update_max_cop_dist(&mut self, edges: &impl GraphView) {
         let mut max_cop_dist = std::mem::take(&mut self.max_cop_dist);
         max_cop_dist.clear();
         max_cop_dist.resize(edges.nr_vertices(), isize::MIN);
@@ -942,7 +942,7 @@ impl Info {
         self.max_cop_dist = max_cop_dist;
     }
 
-    fn update_robber_dist_avoid_cops(&mut self, edges: &EdgeList) {
+    fn update_robber_dist_avoid_cops(&mut self, edges: &impl GraphView) {
         let dists = &mut self.robber_dist_avoid_cops;
         dists.clear();
         dists.resize(edges.nr_vertices(), isize::MAX);
@@ -972,7 +972,7 @@ impl Info {
     ///     (min f(u) over all u neighbors of v) + 1
     /// }
     /// ```
-    fn update_cop_advantage(&mut self, edges: &EdgeList) {
+    fn update_cop_advantage(&mut self, edges: &impl GraphView) {
         assert_eq!(edges.nr_vertices(), self.cop_hull_data.hull().len());
         assert_eq!(edges.nr_vertices(), self.min_cop_dist.len());
 

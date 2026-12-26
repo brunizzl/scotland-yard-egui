@@ -1,3 +1,5 @@
+use crate::graph::Graph;
+
 use super::*;
 
 use serde::{Deserialize, Serialize};
@@ -19,7 +21,7 @@ pub trait CopRules {
     /// note to note: even with a sorted input, the output can thus never be assumed to be sorted.
     fn raw_cop_moves_from<'a>(
         &'a self,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         cops: RawCops,
     ) -> impl Iterator<Item = RawCops> + 'a + Clone;
 
@@ -34,7 +36,7 @@ pub trait CopRules {
     fn cop_moves_from<'a, S: SymmetryGroup>(
         &'a self,
         cop_states: &'a CopStates,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         sym: &'a S,
         positions: CompactCopsIndex,
     ) -> impl Iterator<Item = (SmallVec<[&'a S::Auto; 4]>, CompactCopsIndex)> + 'a + Clone {
@@ -48,7 +50,7 @@ pub trait CopRules {
     /// [Self::raw_cop_moves_from] combined with flat_map iterating over the vertices of each returned cop state.
     fn vertices_in_reach<'a>(
         &'a self,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         cops: impl Iterator<Item = usize> + 'a,
     ) -> impl Iterator<Item = usize> + 'a;
 
@@ -64,7 +66,7 @@ pub struct LazyCops;
 impl CopRules for LazyCops {
     fn raw_cop_moves_from<'a>(
         &'a self,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         cops: RawCops,
     ) -> impl Iterator<Item = RawCops> + 'a + Clone {
         (0..cops.nr_cops).flat_map(move |i| {
@@ -79,7 +81,7 @@ impl CopRules for LazyCops {
 
     fn vertices_in_reach<'a>(
         &'a self,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         cops: impl Iterator<Item = usize> + 'a,
     ) -> impl Iterator<Item = usize> + 'a {
         let with_neighs = |c| std::iter::once(c).chain(edges.neighbors_of(c));
@@ -96,7 +98,7 @@ pub struct GeneralEagerCops(pub u32);
 impl CopRules for GeneralEagerCops {
     fn raw_cop_moves_from<'a>(
         &'a self,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         cops: RawCops,
     ) -> impl Iterator<Item = RawCops> + 'a + Clone {
         let max_moving_cops = self.0;
@@ -145,7 +147,7 @@ impl CopRules for GeneralEagerCops {
                         while res.cops[next_unused_i] != usize::MAX {
                             next_unused_i += 1;
                         }
-                        res.cops[next_unused_i] = step_options[0].get().unwrap();
+                        res.cops[next_unused_i] = step_options[0].into();
                     }
                     debug_assert!(res.iter().all(|&c| c != usize::MAX));
                     Some(res)
@@ -169,7 +171,7 @@ impl CopRules for GeneralEagerCops {
 
     fn vertices_in_reach<'a>(
         &'a self,
-        edges: &'a EdgeList,
+        edges: &'a impl Graph,
         cops: impl Iterator<Item = usize> + 'a,
     ) -> impl Iterator<Item = usize> + 'a {
         let with_neighs = |c| std::iter::once(c).chain(edges.neighbors_of(c));
@@ -190,7 +192,7 @@ pub enum DynCopRules {
 }
 
 impl DynCopRules {
-    pub fn raw_cop_moves_from<'a>(&'a self, edges: &'a EdgeList, cops: RawCops) -> Vec<RawCops> {
+    pub fn raw_cop_moves_from<'a>(&'a self, edges: &'a impl Graph, cops: RawCops) -> Vec<RawCops> {
         match self {
             Self::Lazy => {
                 let rs = LazyCops;
@@ -207,11 +209,11 @@ impl DynCopRules {
         }
     }
 
-    pub fn compute_cop_strategy<S: SymmetryGroup + Serialize>(
+    pub fn compute_cop_strategy(
         self,
         nr_cops: usize,
-        edges: EdgeList,
-        sym: S,
+        edges: impl Graph,
+        sym: impl SymmetryGroup + Serialize,
         manager: &thread_manager::LocalManager,
     ) -> Result<CopStrategy, String> {
         match self {
@@ -230,11 +232,11 @@ impl DynCopRules {
         }
     }
 
-    pub fn compute_safe_robber_positions<S: SymmetryGroup + Serialize>(
+    pub fn compute_safe_robber_positions(
         self,
         nr_cops: usize,
-        edges: EdgeList,
-        sym: S,
+        edges: impl Graph,
+        sym: impl SymmetryGroup + Serialize,
         manager: &thread_manager::LocalManager,
     ) -> Result<Outcome, String> {
         match self {
@@ -253,12 +255,12 @@ impl DynCopRules {
         }
     }
 
-    pub fn compute_safe_robber_energy_positions<S: SymmetryGroup + Serialize>(
+    pub fn compute_safe_robber_energy_positions(
         self,
         params: EnergyParams,
         nr_cops: usize,
-        edges: EdgeList,
-        sym: S,
+        edges: impl Graph,
+        sym: impl SymmetryGroup + Serialize,
         manager: &thread_manager::LocalManager,
     ) -> Result<EnergyRobberStrat, String> {
         match self {
@@ -277,12 +279,12 @@ impl DynCopRules {
         }
     }
 
-    pub fn compute_cop_energy_strategy<S: SymmetryGroup + Serialize>(
+    pub fn compute_cop_energy_strategy(
         self,
         params: EnergyParams,
         nr_cops: usize,
-        edges: EdgeList,
-        sym: S,
+        edges: impl Graph,
+        sym: impl SymmetryGroup + Serialize,
         manager: &thread_manager::LocalManager,
     ) -> Result<EnergyCopStrat, String> {
         match self {
@@ -305,7 +307,7 @@ impl DynCopRules {
         self,
         params: FogParams,
         nr_cleaners: usize,
-        edges: EdgeList,
+        edges: impl Graph,
         manager: &thread_manager::LocalManager,
     ) -> Result<FogSolution, String> {
         match self {
@@ -327,7 +329,7 @@ impl DynCopRules {
     pub fn verify_continuity(
         self,
         data: &RobberWinData,
-        edges: &EdgeList,
+        edges: &impl Graph,
         manager: &thread_manager::LocalManager,
     ) -> Result<(), String> {
         match self {

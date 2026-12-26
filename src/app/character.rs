@@ -10,7 +10,7 @@ use egui::{Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::{
     app::{self, bruteforce_state::GameType},
     geo::{Pos3, Vec3},
-    graph::{EdgeList, Embedding3D, bruteforce as bf},
+    graph::{Embedding3D, GraphView, bruteforce as bf},
 };
 
 use super::{DrawContext, add_drag_value, map, style::Style};
@@ -393,7 +393,7 @@ impl Character {
         change
     }
 
-    pub fn update_distances(&mut self, edges: &EdgeList, queue: &mut VecDeque<usize>) {
+    pub fn update_distances(&mut self, edges: &impl GraphView, queue: &mut VecDeque<usize>) {
         queue.clear();
         queue.push_back(self.nearest_vertex);
         self.distances.clear();
@@ -453,7 +453,7 @@ pub struct State {
 }
 
 impl State {
-    fn update_character(&mut self, i: usize, edges: &EdgeList, queue: &mut VecDeque<usize>) {
+    fn update_character(&mut self, i: usize, edges: &impl GraphView, queue: &mut VecDeque<usize>) {
         let ch = &mut self.characters[i];
         ch.update_distances(edges, queue);
         if ch.id().is_robber() {
@@ -534,7 +534,12 @@ impl State {
         Some(i)
     }
 
-    pub fn undo_move(&mut self, edges: &EdgeList, positions: &[Pos3], queue: &mut VecDeque<usize>) {
+    pub fn undo_move(
+        &mut self,
+        edges: &impl GraphView,
+        positions: &[Pos3],
+        queue: &mut VecDeque<usize>,
+    ) {
         if let Some(i) = self.undo_move_without_update(positions) {
             self.update_character(i, edges, queue);
         }
@@ -542,7 +547,7 @@ impl State {
 
     fn undo_multiple_moves(
         &mut self,
-        edges: &EdgeList,
+        edges: &impl GraphView,
         positions: &[Pos3],
         queue: &mut VecDeque<usize>,
         number: usize,
@@ -568,7 +573,12 @@ impl State {
         Some(i)
     }
 
-    pub fn redo_move(&mut self, edges: &EdgeList, positions: &[Pos3], queue: &mut VecDeque<usize>) {
+    pub fn redo_move(
+        &mut self,
+        edges: &impl GraphView,
+        positions: &[Pos3],
+        queue: &mut VecDeque<usize>,
+    ) {
         if let Some(i) = self.redo_move_without_update(positions) {
             self.update_character(i, edges, queue);
         }
@@ -576,7 +586,7 @@ impl State {
 
     fn redo_multiple_moves(
         &mut self,
-        edges: &EdgeList,
+        edges: &impl GraphView,
         positions: &[Pos3],
         queue: &mut VecDeque<usize>,
         number: usize,
@@ -595,7 +605,7 @@ impl State {
     /// we try to find a pattern in the last made moves and try to continue this pattern
     pub fn continue_move_pattern(
         &mut self,
-        edges: &EdgeList,
+        edges: &impl GraphView,
         positions: &[Pos3],
         queue: &mut VecDeque<usize>,
     ) {

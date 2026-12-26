@@ -454,6 +454,7 @@ impl ManualMarkers {
         let erase = canvas[v0] & bit != 0;
         queue.push_back(v0);
         while let Some(v) = queue.pop_front() {
+            use crate::graph::GraphView;
             let is_colored = canvas[v] & bit != 0;
             if erase && is_colored {
                 // we act as if we have eight independent canvasses wich just two colors each.

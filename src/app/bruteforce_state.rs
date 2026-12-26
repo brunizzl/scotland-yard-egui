@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::*;
 use crate::graph::bruteforce::FogSolution;
 use crate::graph::{Automorphism, ExplicitClasses, SymmetryGroup, bruteforce as bf};
-use crate::graph::{Embedding3D, NoSymmetry};
+use crate::graph::{Embedding3D, GraphView, NoSymmetry};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GameType {
