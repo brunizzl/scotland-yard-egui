@@ -109,7 +109,7 @@ impl ConvexHull {
 
             let v3_pos = vertices[v3];
             normals.push(geo::plane_normal(v1_pos, v2_pos, v3_pos));
-            triangles.add_row([v1, v2, v3].into_iter());
+            triangles.add_row([v1, v2, v3]);
         }
 
         //an actual 3d surface is assumed to be closed, e.g. there are no "outher" triangles,

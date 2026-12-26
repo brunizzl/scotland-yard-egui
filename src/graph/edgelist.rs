@@ -74,7 +74,6 @@ pub struct EdgeList {
     entries: Vec<Index>,
 }
 
-#[allow(dead_code)]
 impl EdgeList {
     /// upper bound for edge indices
     pub fn used_space(&self) -> usize {

@@ -8,6 +8,7 @@ use super::geo;
 /// the same space is kept for each node's neighbors. this is only efficient if most nodes have
 /// close to the maximum graph degree. even a single outliar
 /// with larger degree will greatly diminish the efficiency of this approach.
+#[allow(dead_code)]
 pub mod edgelist;
 
 pub mod edges;
@@ -320,6 +321,12 @@ pub trait Graph: GraphView + Sized + Clone {
         }
         let nr_edges = result.iter().map(Vec::len).sum();
         Self::with_capacity(nr_edges, self.nr_vertices()).extend(result)
+    }
+
+    fn build_from<GV: GraphView>(view: &GV) -> Self {
+        let nr_directed_edges = view.count_directed_edges();
+        let nr_vertices = view.nr_vertices();
+        Self::with_capacity(nr_directed_edges, nr_vertices).extend(view.neighbors())
     }
 }
 

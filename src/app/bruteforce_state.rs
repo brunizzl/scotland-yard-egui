@@ -4,9 +4,9 @@ use itertools::izip;
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::graph::bruteforce::FogSolution;
-use crate::graph::{Automorphism, ExplicitClasses, SymmetryGroup, bruteforce as bf};
-use crate::graph::{Embedding3D, GraphView, NoSymmetry};
+use crate::graph::bruteforce::{self as bf, FogSolution};
+use crate::graph::{Automorphism, ExplicitClasses, NoSymmetry, SymmetryGroup};
+use crate::graph::{Embedding3D, GraphView};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GameType {

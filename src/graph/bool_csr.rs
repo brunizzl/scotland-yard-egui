@@ -36,14 +36,14 @@ impl BoolCSR {
         self.col_indices.push(col);
     }
 
-    pub fn add_row(&mut self, cols: impl Iterator<Item = usize>) {
+    pub fn add_row(&mut self, cols: impl IntoIterator<Item = usize>) {
         self.start_new_row();
         for col in cols {
             self.add_entry_in_last_row(col);
         }
     }
 
-    pub fn iter_rows(&self) -> impl Iterator<Item = &'_ [usize]> + Clone {
+    pub fn iter_rows(&self) -> impl ExactSizeIterator<Item = &'_ [usize]> + Clone {
         self.row_offsets
             .iter()
             .tuple_windows()
@@ -74,6 +74,41 @@ impl std::ops::Index<usize> for BoolCSR {
     }
 }
 
+impl super::GraphView for BoolCSR {
+    fn nr_vertices(&self) -> usize {
+        self.nr_rows()
+    }
+
+    fn neighbors(
+        &self,
+    ) -> impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = usize> + Clone> + Clone {
+        self.iter_rows().map(|row| row.iter().copied())
+    }
+
+    fn neighbors_of(&self, v: usize) -> impl ExactSizeIterator<Item = usize> + Clone {
+        self.row(v).iter().copied()
+    }
+}
+
+impl super::Graph for BoolCSR {
+    fn with_capacity(nr_directed_edges: usize, nr_vertices: usize) -> Self {
+        let col_indices = Vec::with_capacity(nr_directed_edges);
+        let mut row_offsets = Vec::with_capacity(nr_vertices + 1);
+        row_offsets.push(0);
+        Self { row_offsets, col_indices }
+    }
+
+    fn add_vertex(&mut self, neighs: impl IntoIterator<Item = usize>) -> usize {
+        let v = self.nr_rows();
+        self.add_row(neighs);
+        v
+    }
+
+    fn raw_neighbors_of(&self, v: usize) -> &[impl Into<usize> + Copy] {
+        self.row(v)
+    }
+}
+
 #[cfg(test)]
 mod test {
 
@@ -84,8 +119,8 @@ mod test {
     fn construct_csr() {
         let mut mat = BoolCSR::new();
         let rows = [[1, 2], [2, 3], [0, 4], [0, 1], [8, 9]];
-        for row in &rows {
-            mat.add_row(row.iter().copied());
+        for row in rows {
+            mat.add_row(row);
         }
         assert_eq!(mat.nr_rows(), rows.len());
         assert_eq!(mat.nr_entries(), rows.iter().map(|r| r.len()).sum());

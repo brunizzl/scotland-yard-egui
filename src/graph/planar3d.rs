@@ -128,8 +128,8 @@ impl Embedding3D {
         &self.edges
     }
 
-    pub fn into_parts(self) -> (Edges, SymGroup) {
-        (self.edges, self.sym_group)
+    pub fn into_parts(self) -> (BoolCSR, SymGroup) {
+        (BoolCSR::build_from(&self.edges), self.sym_group)
     }
 
     pub fn nr_vertices(&self) -> usize {
@@ -372,7 +372,7 @@ impl Embedding3D {
                         let tri = direct_triangle(&hull.vertices, [center_v, v1, v2]);
                         hull.face_normals
                             .push(compute_normal(&hull.vertices, center_v, v1, v2));
-                        hull.faces.add_row(tri.into_iter());
+                        hull.faces.add_row(tri);
                     }
                 } else {
                     let [v1, v2, v3, ..] = face[..] else {
