@@ -162,7 +162,7 @@ impl Embedding3D {
         let mut vertices = surface.vertices.clone();
         let mut edges = Edges::new_independent_set(6, vertices.len());
         let mut edge_dividing_vertices =
-            vec![BidirectionalRange::uninitialized(); surface.edges.used_space()];
+            vec![BidirectionalRange::uninitialized(); surface.edges.edge_index_supremum()];
         let mut inner_vertices = Vec::new();
 
         let scaled_dir = |p1, p2| (p2 - p1) / ((divisions + 1) as f32);
@@ -388,7 +388,7 @@ impl Embedding3D {
         hull.dual_edges = hull_dual_edges;
 
         let edge_dividing_vertices =
-            vec![BidirectionalRange::uninitialized(); hull.edges.used_space()];
+            vec![BidirectionalRange::uninitialized(); hull.edges.edge_index_supremum()];
         let inner_vertices = vec![0..0; hull.face_normals.len()];
         let sym_group = SymGroup::new_none(vertices.len());
 

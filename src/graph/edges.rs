@@ -4,6 +4,11 @@ use crate::graph::MutGraph;
 
 use super::{Graph, GraphView};
 
+/// mostly internal implementation detail.
+/// we save some space by keeping the vertex indices 32 bit.
+/// we further add a option-like capability,
+/// where the maximum value represents an invalid vertex.
+/// TODO: should we change the none case to be the minimum value? maybe as an `Option<NonNullU32>`?
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Serialize, Deserialize)]
 #[repr(transparent)]
 #[serde(transparent)]
@@ -16,25 +21,27 @@ impl Vertex {
         self.0 == u32::MAX
     }
 
-    pub fn get(&self) -> usize {
+    pub const fn get(&self) -> usize {
         debug_assert!(!self.is_none());
         self.0 as usize
     }
 
-    pub fn new(val: usize) -> Self {
+    pub const fn new(val: usize) -> Self {
         debug_assert!(val < u32::MAX as usize);
         Self(val as u32)
     }
 
+    /// bubbles all [`Self::NONE`] to the back.
     fn partition_empty(vs: &mut [Self]) -> u32 {
         let mut left = 0;
         let mut right = vs.len();
         while left != right {
-            if !vs[left].is_none() {
-                left += 1;
-            } else {
+            if vs[left].is_none() {
                 right -= 1;
-                vs.swap(left, right);
+                vs[left] = vs[right];
+                vs[right] = Self::NONE;
+            } else {
+                left += 1;
             }
         }
         left as u32
@@ -50,7 +57,8 @@ impl From<Vertex> for usize {
 
 /// basically a variant of [`crate::graph::bool_csr::BoolCSR`],
 /// but with the ability to keep buffers.
-/// this stores for each vertex, which vertices it neighbors.
+/// this stores the direct neighborhood of each vertex
+/// and is meant as the go-to general purpose structure to store graphs.
 pub struct Edges {
     /// concatenation of neighbors for each vertex with possibly some buffer space in between
     flat_data: Vec<Vertex>,
@@ -61,17 +69,19 @@ pub struct Edges {
     ranges: Vec<[u32; 2]>,
 }
 
-fn usize_range([start, end]: &[u32; 2]) -> std::ops::Range<usize> {
+fn as_range([start, end]: &[u32; 2]) -> std::ops::Range<usize> {
     (*start as usize)..(*end as usize)
 }
 
 impl Clone for Edges {
     fn clone(&self) -> Self {
-        self.clone_with_buffer(0)
+        // only the actual structure is cloned, not the unused buffer space.
+        Self::build_from(self)
     }
 }
 
 impl Edges {
+    /// creates the empty graph. also consider [`Graph::with_capacity`].
     pub fn new() -> Self {
         Self {
             flat_data: Vec::new(),
@@ -79,51 +89,26 @@ impl Edges {
         }
     }
 
+    /// creates a graph on `nr_vertices` many vertices and no edges,
+    /// but with exactly `buffer` many slots of future neighbors per vertex.
     pub fn new_independent_set(buffer: usize, nr_vertices: usize) -> Self {
-        let mut this = Self::with_capacity(buffer * nr_vertices, nr_vertices);
-        for _ in 0..nr_vertices {
-            this.add_vertex_buffered(std::iter::empty(), buffer);
-        }
-        this
+        let flat_data = vec![Vertex::NONE; buffer * nr_vertices];
+        let ranges = (0..=nr_vertices).map(|i| [(buffer * i) as u32; 2]).collect();
+        Self { flat_data, ranges }
     }
 
-    pub fn used_space(&self) -> usize {
-        self.flat_data.len()
-    }
-
-    pub fn add_vertex_buffered<I>(&mut self, neighs: I, buffer: usize) -> usize
-    where
-        I: IntoIterator<Item = usize>,
-    {
-        let vertex = self.nr_vertices();
-        debug_assert_eq!([self.flat_data.len() as u32; 2], self.ranges[vertex]);
-
-        self.flat_data.extend(neighs.into_iter().map(Vertex::new));
-        self.ranges[vertex][1] = self.flat_data.len() as u32;
-        self.flat_data.extend(std::iter::repeat_n(Vertex::NONE, buffer));
-        self.ranges.push([self.flat_data.len() as u32; 2]);
-        vertex
-    }
-
-    pub fn clone_with_buffer(&self, new_buffer: usize) -> Self {
-        let nr_directed_edges = self.count_directed_edges();
-        let new_len = nr_directed_edges + self.nr_vertices() * new_buffer;
-        let mut new = Self::with_capacity(new_len, self.nr_vertices());
-        for neighs in self.neighbors() {
-            new.add_vertex_buffered(neighs, new_buffer);
-        }
-        debug_assert_eq!(new_len, new.flat_data.len());
-        debug_assert_eq!(nr_directed_edges, new.count_directed_edges());
-        new
-    }
-
+    /// for each vertex, guarantees this vertex can add
+    /// at least two new neighbors or double it's neighbors, whatever is bigger.
+    /// note 1: doubling guarantees that reallocation is only required a logarithmic ammount of times _per vertex_.
+    /// some thought what to preallocate should thus be given when calling e.g. [`MutGraph::add_isolated_vertex`].
+    /// note 2: vertices can not only grow into what was assingned to them, but also to the vertex of next-lower index.
     pub fn grow(&mut self) {
         let nr_vertices = self.nr_vertices();
         let new_len = 2 * nr_vertices + self.degrees().map(|d| d * 2).sum::<usize>();
         let mut new_data = Vec::with_capacity(new_len);
         for range in &mut self.ranges[..nr_vertices] {
             let start = new_data.len();
-            new_data.extend_from_slice(&self.flat_data[usize_range(range)]);
+            new_data.extend_from_slice(&self.flat_data[as_range(range)]);
             let end = new_data.len();
             let buffer = usize::max(2, end - start);
             new_data.extend(std::iter::repeat_n(Vertex::NONE, buffer));
@@ -136,11 +121,15 @@ impl Edges {
 
     pub fn raw_neighbors_of(&self, v: usize) -> &[Vertex] {
         debug_assert!(v < self.nr_vertices());
-        &self.flat_data[usize_range(&self.ranges[v])]
+        &self.flat_data[as_range(&self.ranges[v])]
     }
 
     pub fn raw_neighbors_mut_of(&mut self, v: usize) -> &mut [Vertex] {
-        &mut self.flat_data[usize_range(&self.ranges[v])]
+        &mut self.flat_data[as_range(&self.ranges[v])]
+    }
+
+    pub fn edge_index_supremum(&self) -> usize {
+        self.flat_data.len()
     }
 
     pub fn directed_index(&self, u: usize, v: usize) -> usize {
@@ -150,6 +139,7 @@ impl Edges {
             .unwrap()
     }
 
+    /// returned vec has length [`Self::edge_index_supremum`].
     pub fn all_valid_edge_indices(&self) -> Vec<bool> {
         self.flat_data.iter().map(|e| !e.is_none()).collect()
     }
@@ -168,7 +158,7 @@ impl GraphView for Edges {
     fn neighbors(
         &self,
     ) -> impl ExactSizeIterator<Item = impl ExactSizeIterator<Item = usize> + Clone> + Clone {
-        let flat_slice = |r| self.flat_data[usize_range(r)].iter().map(Vertex::get);
+        let flat_slice = |r| self.flat_data[as_range(r)].iter().map(Vertex::get);
         self.ranges[..self.nr_vertices()].iter().map(flat_slice)
     }
 
@@ -211,7 +201,12 @@ impl Graph for Edges {
 
 impl MutGraph for Edges {
     fn add_isolated_vertex(&mut self, size_hint: usize) -> usize {
-        self.add_vertex_buffered(std::iter::empty(), size_hint)
+        let vertex = self.nr_vertices();
+        debug_assert_eq!([self.flat_data.len() as u32; 2], self.ranges[vertex]);
+
+        self.flat_data.extend(std::iter::repeat_n(Vertex::NONE, size_hint));
+        self.ranges.push([self.flat_data.len() as u32; 2]);
+        vertex
     }
 
     fn add_directed_edge(&mut self, u: usize, v: usize) {
@@ -267,7 +262,7 @@ impl MutGraph for Edges {
         }
         let nr_vertices = self.nr_vertices();
         for range in &mut self.ranges[..nr_vertices] {
-            let raw_neighs = &mut self.flat_data[usize_range(range)];
+            let raw_neighs = &mut self.flat_data[as_range(range)];
             range[1] = range[0] + Vertex::partition_empty(raw_neighs);
         }
     }
@@ -307,7 +302,7 @@ mod test {
         assert_eq!(edges.count_directed_edges(), nr_og_edges + 5);
         assert_eq!([3, 3, 2, 1, 5, 1][..], edges.degrees().collect_vec()[..]);
 
-        edges = edges.clone_with_buffer(0);
+        edges = edges.clone();
         assert_eq!(edges.flat_data.len(), nr_og_edges + 5);
         assert_eq!(edges.count_directed_edges(), nr_og_edges + 5);
         assert_eq!([3, 3, 2, 1, 5, 1][..], edges.degrees().collect_vec()[..]);

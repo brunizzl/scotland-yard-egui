@@ -259,9 +259,10 @@ pub trait GraphView {
     }
 }
 
-/// an explicitly stored graph that can be build vertex by vertex, which all neighbors know when a new vertex is added.
+/// an explicitly stored graph that can be build vertex by vertex,
+/// whith all neighbors known when a new vertex is added.
 /// a vertex is identified by it's [`usize`] index.
-/// this trait requires the valid vertices to be the range `0..self.nr_vertices()`.
+/// this trait requires the valid vertices to be exactly the range `0..self.nr_vertices()`.
 pub trait Graph: GraphView + Sized + Clone {
     /// creates an empty graph with space to expand without reallocating.
     /// the passed values are only hints.
@@ -295,7 +296,7 @@ pub trait Graph: GraphView + Sized + Clone {
         Self::with_capacity(nr_directed_edges, iter.len()).extend(iter)
     }
 
-    /// all vertices with distance <= `n` become neighbors (except no vertex is neighbor to itself).
+    /// all vertices with distance <= `n` become neighbors (except no vertex is neighbor of itself).
     fn pow(&self, n: usize) -> Self {
         if n == 0 {
             let iter = std::iter::repeat_n(std::iter::empty(), self.nr_vertices());
@@ -326,7 +327,9 @@ pub trait Graph: GraphView + Sized + Clone {
 /// this graph can be build in any order and additionally allows delation of edges and vertices.
 /// note: a vertex deletion shifts the indices of all vertices that come after it, as is required by [`Graph`].
 pub trait MutGraph: Graph {
-    #[allow(dead_code)]
+    /// the compangion to [`Graph::add_vertex`] for cases where the
+    /// neighborhood is not known at the same time the new vertex is added.
+    /// `size_hint` tells how large the neighborhood is expected to become.
     fn add_isolated_vertex(&mut self, size_hint: usize) -> usize;
 
     fn add_directed_edge(&mut self, u: usize, v: usize);
@@ -335,6 +338,7 @@ pub trait MutGraph: Graph {
 
     /// note that this must shift down the indices of all larger vertices by one,
     /// as [`Graph`] assumes there are no gaps between vertex indices.
+    /// calling this function is thus linear in number of edges and vertices.
     fn remove_vertex(&mut self, v: usize);
 
     fn add_edge(&mut self, u: usize, v: usize) {
