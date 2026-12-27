@@ -427,7 +427,7 @@ mod test {
     use super::*;
 
     fn compute_best(
-        edges: impl Graph,
+        edges: impl Graph + Clone,
         vis: usize,
         speed: isize,
         nr_cleaners: usize,
@@ -444,7 +444,7 @@ mod test {
     }
 
     fn general_cleaning_number(
-        edges: impl Graph,
+        edges: impl Graph + Clone,
         vis: usize,
         speed: isize,
     ) -> Result<usize, String> {
@@ -466,7 +466,7 @@ mod test {
             let edges = (0..n).map(|v| (0..v).chain((v + 1)..n));
             Edges::from_iter(edges, 2 * n)
         };
-        fn cleaning_number(edges: impl Graph, vis: usize) -> Result<usize, String> {
+        fn cleaning_number(edges: impl Graph + Clone, vis: usize) -> Result<usize, String> {
             general_cleaning_number(edges, vis, 1)
         }
 

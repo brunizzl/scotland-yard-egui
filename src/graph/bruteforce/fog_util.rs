@@ -275,7 +275,8 @@ pub fn compute_near_vertices<G: Graph>(edges: &G, max_dist: usize) -> G {
     let all_visible = izip!(0..edges.nr_vertices(), visible_others.neighbors())
         .map(|(v, vis)| std::iter::once(v).chain(vis));
 
-    G::with_capacity(32, edges.nr_vertices()).extend(all_visible)
+    let nr_edges = visible_others.count_directed_edges() + edges.nr_vertices();
+    G::with_capacity(nr_edges, edges.nr_vertices()).extend(all_visible)
 }
 
 #[cfg(test)]
